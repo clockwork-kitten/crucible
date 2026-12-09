@@ -1,6 +1,6 @@
 # Crucible
 
-Crucible is the independent source, test, architecture, and tooling conformance engine for Clockwork Kitten. This initial package is a **non-enforcing skeleton**: it implements no rules, CLI, manifest, checks, or fixes. `checkCode` and `fixCode` reject explicitly rather than returning a passing result, and `getManifest` throws. Do not use it to assess compliance.
+Crucible is the independent source, test, architecture, and tooling conformance engine for Clockwork Kitten. This initial package is a **non-enforcing skeleton**: it implements no rules, CLI, checks, or fixes. `getManifest` reports the package identity and schema compatibility while declaring zero rules, vectors, capabilities, and fixer write scopes. `checkCode` and `fixCode` reject explicitly rather than returning a passing result. Do not use it to assess compliance.
 
 ## API and boundaries
 

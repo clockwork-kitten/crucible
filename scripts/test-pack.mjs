@@ -85,8 +85,18 @@ try {
     join(directory, "consumer.mjs"),
     `
 import { checkCode, fixCode, getManifest } from "@clockwork-kitten/crucible";
-try { getManifest(); throw new Error("unexpected manifest"); }
-catch (error) { if (!/not implemented/.test(error.message)) throw error; }
+const manifest = getManifest();
+if (
+  manifest.engine !== "crucible" ||
+  manifest.package.name !== "@clockwork-kitten/crucible" ||
+  manifest.package.version !== "${manifest.version}" ||
+  manifest.implementedRuleIds.length !== 0 ||
+  manifest.vectorCoverageIds.length !== 0 ||
+  manifest.capabilities.length !== 0 ||
+  manifest.fixerFileClasses.length !== 0
+) {
+  throw new Error("unexpected or enforcing engine manifest");
+}
 for (const operation of [checkCode, fixCode]) {
   await operation({}).then(() => { throw new Error("unexpected success"); }, (error) => {
     if (!/not implemented/.test(error.message)) throw error;

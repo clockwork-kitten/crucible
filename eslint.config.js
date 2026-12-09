@@ -18,4 +18,8 @@ export default tseslint.config(
   perfectionist.configs["recommended-natural"],
   depend.configs["flat/recommended"],
   security.configs.recommended,
+  {
+    files: ["src/index.ts", "src/index.test.ts"],
+    rules: { "unicorn/no-null": "off" },
+  },
 );

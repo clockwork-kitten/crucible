@@ -5,6 +5,15 @@ import type {
   PolicyLock,
 } from "@clockwork-kitten/crux/types";
 
+import packageMetadata from "../package.json" with { type: "json" };
+
+const ENGINE_MANIFEST_SCHEMA_VERSION = "1.0.0";
+const PACKAGE_NAME = "@clockwork-kitten/crucible";
+const CRUX_SCHEMA_MAJOR = 1;
+const RESULT_SCHEMA_MAJOR = 1;
+const RESULT_SCHEMA_MINOR = 0;
+const STATIC_COMMAND_CLASS = "static";
+
 /** Explicit Crux inputs supplied by the caller for a single repository. */
 export type CodeOptions = {
   effectivePolicy: Policy;
@@ -23,9 +32,31 @@ export async function fixCode(options: CodeOptions): Promise<EngineResult> {
   throw new Error("Crucible code fixes are not implemented in this skeleton.");
 }
 
-/** No implementation manifest is available until the engine is implemented. */
+/** Describe the engine surface implemented by this package version. */
 export function getManifest(): EngineManifest {
-  throw new Error(
-    "Crucible's engine manifest is not implemented in this skeleton.",
-  );
+  return {
+    capabilities: [],
+    commandClasses: [STATIC_COMMAND_CLASS],
+    compatibleSchemaMajors: {
+      policy: [CRUX_SCHEMA_MAJOR],
+      profile: [CRUX_SCHEMA_MAJOR],
+      result: [RESULT_SCHEMA_MAJOR],
+      rule: [CRUX_SCHEMA_MAJOR],
+      suppression: [CRUX_SCHEMA_MAJOR],
+    },
+    engine: "crucible",
+    fixerFileClasses: [],
+    implementedRuleIds: [],
+    manifestHash: null,
+    package: {
+      integrity: null,
+      name: PACKAGE_NAME,
+      version: packageMetadata.version,
+    },
+    schemaVersion: ENGINE_MANIFEST_SCHEMA_VERSION,
+    supportedResultMinors: {
+      [RESULT_SCHEMA_MAJOR]: [RESULT_SCHEMA_MINOR],
+    },
+    vectorCoverageIds: [],
+  };
 }
