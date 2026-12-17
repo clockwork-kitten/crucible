@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import nodePath from "node:path";
+import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -71,7 +72,12 @@ function hash(input: Buffer | string): string {
   return createHash("sha256").update(input).digest("hex");
 }
 
-function invoke(cwd: string, arguments_: string[], timeoutMs: number) {
+function invoke(
+  cwd: string,
+  arguments_: string[],
+  timeoutMs: number,
+  kind: "config" | "runner",
+) {
   return new Promise<{
     code: null | number;
     output: string;
@@ -81,16 +87,36 @@ function invoke(cwd: string, arguments_: string[], timeoutMs: number) {
       cwd,
       detached: true,
       env: { LANG: "C", TZ: "UTC" },
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio:
+        kind === "config"
+          ? ["ignore", "pipe", "pipe", "pipe"]
+          : ["ignore", "pipe", "ignore"],
     });
+    child.once("error", reject);
     let output = "";
-    let timedOut = false;
+    let noisy = false;
+    const [, stdout, stderr, configResult] = child.stdio;
+    const report = kind === "config" ? configResult : stdout;
+    if (!(report instanceof Readable)) {
+      child.kill("SIGKILL");
+      reject(new Error("Missing subprocess result pipe"));
+      return;
+    }
+    if (kind === "config") {
+      const markNoisy = () => {
+        noisy = true;
+      };
+      stdout?.on("data", markNoisy);
+      stderr?.on("data", markNoisy);
+    }
     const timer = setTimeout(() => {
-      timedOut = true;
+      // Detached descendants can keep a pipe open after the process group exits.
+      stdout?.destroy();
+      stderr?.destroy();
+      configResult?.destroy();
       // Node's test runner creates its own children; stop the whole group.
-      if (!child.pid) return;
       try {
-        process.kill(-child.pid, "SIGKILL");
+        if (child.pid) process.kill(-child.pid, "SIGKILL");
       } catch (error) {
         if (!(
           error instanceof Error &&
@@ -99,14 +125,20 @@ function invoke(cwd: string, arguments_: string[], timeoutMs: number) {
         ))
           reject(error);
       }
+      resolve({ code: child.exitCode, output: "", timedOut: true });
     }, timeoutMs);
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    report.setEncoding("utf8").on("data", (chunk: string) => {
       if (output.length <= MAX_REPORT_LENGTH) output += chunk;
     });
-    child.once("error", reject);
     child.once("close", (code) => {
       clearTimeout(timer);
-      resolve({ code, output, timedOut });
+      if (kind === "config" && noisy) {
+        reject(
+          new Error("Unexpected output from executable test configuration"),
+        );
+        return;
+      }
+      resolve({ code, output, timedOut: false });
     });
   });
 }
@@ -124,9 +156,10 @@ function timeout(value: unknown): number {
 }
 
 const loadConfig = `
+import { writeSync } from "node:fs";
 const { default: config } = await import(process.argv[1]);
 if (Object.keys(config).join() !== "testTimeoutMs" || !Number.isInteger(config.testTimeoutMs)) process.exit(1);
-process.stdout.write(String(config.testTimeoutMs));
+writeSync(3, String(config.testTimeoutMs));
 `;
 
 /** Run Node line coverage twice with a caller-supplied percentage threshold. */
@@ -134,7 +167,7 @@ export async function runCoverage(
   options: ExecutionOptions & { minimumLines: number },
 ): Promise<ExecutionResult> {
   const { minimumLines } = options;
-  if (!Number.isFinite(minimumLines) || minimumLines < 0 || minimumLines > 100)
+  if (!Number.isInteger(minimumLines) || minimumLines < 0 || minimumLines > 100)
     throw new RangeError("Invalid line coverage threshold");
   return execute(options, minimumLines);
 }
@@ -160,6 +193,7 @@ async function attempt(
       root,
       ["--input-type=module", "--eval", loadConfig, pathToFileURL(path).href],
       timeoutMs,
+      "config",
     );
     if (result.timedOut) return { sourceHash, status: "timeout" } as const;
     if (result.code !== 0 || !/^\d{1,10}$/u.test(result.output))
@@ -183,6 +217,7 @@ async function attempt(
     root,
     [`--test-reporter=${reporter.href}`, ...arguments_],
     timeoutMs,
+    "runner",
   );
   if (timedOut) return { ...evidence, status: "timeout" } as const;
   if (!output || output.length > MAX_REPORT_LENGTH)

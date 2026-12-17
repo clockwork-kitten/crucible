@@ -104,6 +104,44 @@ describe("executing adapters (fixture v1)", () => {
     );
   });
 
+  it("rejects a fractional threshold rather than passing at the truncated percentage", async () => {
+    await expect(
+      runCoverage({ ...options, minimumLines: 40.5 }),
+    ).rejects.toThrow(/threshold/);
+  });
+
+  it.each(["stdout", "stderr"])(
+    "rejects numeric config noise on %s",
+    async (stream) => {
+      const config = "config.mjs";
+      await writeFile(
+        path.join(options.root, config),
+        `process.${stream}.write("1"); export default {testTimeoutMs: 5000};`,
+      );
+      await expect(runTests({ ...options, config })).rejects.toThrow(
+        /configuration/,
+      );
+    },
+  );
+
+  it("settles both deadlines even when a detached descendant holds stdout", async () => {
+    const config = "config.mjs";
+    await writeFile(
+      path.join(options.root, config),
+      `
+      import { spawn } from "node:child_process";
+      spawn(process.execPath, ["-e", "setTimeout(() => {}, 1500)"], {
+        detached: true, stdio: ["ignore", "inherit", "ignore"]
+      }).unref();
+      export default {testTimeoutMs: 5000};
+    `,
+    );
+    const start = performance.now();
+    const result = await runTests({ ...options, config, timeoutMs: 300 });
+    expect(result.status).toBe("timeout");
+    expect(performance.now() - start).toBeLessThan(1400);
+  });
+
   it.each([40, 41])(
     "matches direct Node coverage at %i percent",
     async (minimumLines) => {
