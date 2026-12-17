@@ -97,6 +97,8 @@ function architecture(file: ts.SourceFile, config: Config): Diagnostic[] {
 }
 
 function moduleSpecifier(node: ts.Node) {
+  if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument))
+    return node.argument.literal;
   if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
     return node.moduleSpecifier;
   if (ts.isExternalModuleReference(node)) return node.expression;

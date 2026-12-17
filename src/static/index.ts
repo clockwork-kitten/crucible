@@ -30,19 +30,24 @@ export async function runStatic(
   options: StaticOptions = {},
 ): Promise<Diagnostic[]> {
   const config = generateConfig(options);
-  const seen = new Set<string>();
+  const seen = new Map<string, string>();
   const input = files
     .filter((file) => {
       const parts = file.path.split("/");
-      if (
-        parts.some(
-          (part) =>
-            !part || part === "." || part === ".." || /[\\:\0]/.test(part),
-        ) ||
-        seen.has(file.path)
-      )
-        throw new Error("Invalid or duplicate snapshot path");
-      seen.add(file.path);
+      // Track directory spelling as well as leaves before Knip touches the host filesystem.
+      let prefix = "";
+      for (const [index, part] of parts.entries()) {
+        if (!part || part === "." || part === ".." || /[\\:\0]/.test(part))
+          throw new Error("Invalid snapshot path");
+        prefix += part;
+        const key = prefix.normalize("NFD").toUpperCase();
+        const directory = index < parts.length - 1;
+        if (directory) prefix += "/";
+        const previous = seen.get(key);
+        if (previous !== undefined && (!directory || previous !== prefix))
+          throw new Error("Duplicate or nonportable snapshot path");
+        seen.set(key, prefix);
+      }
       return (
         file.fileClass !== "documentation" &&
         !/\.(?:md|mdx|markdown)$/i.test(file.path) &&

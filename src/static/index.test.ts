@@ -99,6 +99,9 @@ describe("generated static checks", () => {
             'const text = "// restricted";',
             'import "blocked-neighbor";',
             "// restricted",
+            'type T = import("blocked/sub").T;',
+            'type U = typeof import("blocked");',
+            'type V = import("blocked-neighbor").V;',
           ].join("\n"),
         ),
       ],
@@ -112,6 +115,8 @@ describe("generated static checks", () => {
       ["architecture", 1],
       ["architecture", 2],
       ["architecture", 3],
+      ["architecture", 7],
+      ["architecture", 8],
       ["comments", 6],
     ]);
     expect(JSON.stringify(output)).not.toMatch(/blocked|restricted/);
@@ -134,5 +139,27 @@ describe("generated static checks", () => {
     );
     const file = source("src/index.ts", "");
     await expect(runStatic([file, file])).rejects.toThrow("snapshot path");
+  });
+  it.each([
+    ["src/Button.ts", "src/button.ts"],
+    ["Src/a.ts", "src/b.ts"],
+    ["src/lib.ts", "src/LIB.ts/index.ts"],
+    ["src/caf\u00E9.ts", "src/cafe\u0301.ts"],
+  ])("rejects nonportable paths %s and %s before analysis", async (a, b) => {
+    const files = [source(a, ""), source(b, "")];
+    for (const input of [files, files.toReversed()]) {
+      await expect(
+        runStatic(input, {
+          disabled: [
+            "eslint",
+            "prettier",
+            "typescript",
+            "knip",
+            "architecture",
+            "comments",
+          ],
+        }),
+      ).rejects.toThrow("snapshot path");
+    }
   });
 });
