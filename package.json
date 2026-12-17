@@ -33,7 +33,7 @@
   "devDependencies": {
     "@clockwork-kitten/crux": "0.1.0-alpha.3",
     "@eslint/js": "^9.39.0",
-    "@types/node": "^24.10.0",
+    "@types/node": "^24.19.5",
     "@vitest/coverage-v8": "^4.0.0",
     "ajv": "^8.17.1",
     "eslint": "^9.39.0",
@@ -43,9 +43,9 @@
     "eslint-plugin-unicorn": "^62.0.0",
     "globals": "^16.5.0",
     "knip": "^5.82.0",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.74.0",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^4.0.0"
   },
   "scripts": {
