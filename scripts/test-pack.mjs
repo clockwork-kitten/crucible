@@ -21,6 +21,10 @@ try {
     "README.md",
     "dist/index.d.ts",
     "dist/index.js",
+    ...["config", "index", "knip", "typescript"].flatMap((module) => [
+      `dist/static/${module}.d.ts`,
+      `dist/static/${module}.js`,
+    ]),
     "package.json",
   ];
   if (JSON.stringify(files) !== JSON.stringify(expected)) {
@@ -54,8 +58,12 @@ try {
     "peerDependencies",
   ]) {
     for (const [name, version] of Object.entries(manifest[section] ?? {})) {
-      if (name === "@clockwork-kitten/conform") {
-        throw new Error("Crucible must not depend on Conform");
+      if (
+        ["@clockwork-kitten/conform", "@clockwork-kitten/standards"].includes(
+          name,
+        )
+      ) {
+        throw new Error(`Unexpected engine dependency: ${name}`);
       }
       if (/^(?:file:|link:|git|https?:|\.|\/)/.test(version)) {
         throw new Error(`Non-registry dependency: ${name}@${version}`);
@@ -63,13 +71,13 @@ try {
     }
   }
   const installed = join(directory, "node_modules/@clockwork-kitten/crucible");
-  for (const file of ["dist/index.js", "dist/index.d.ts"]) {
+  for (const file of files.filter((file) => file.startsWith("dist/"))) {
     if (
-      readFileSync(join(installed, file), "utf8").includes(
-        "@clockwork-kitten/conform",
+      /@clockwork-kitten\/(?:conform|standards)/.test(
+        readFileSync(join(installed, file), "utf8"),
       )
     ) {
-      throw new Error(`Conform import in ${file}`);
+      throw new Error(`Unexpected engine import in ${file}`);
     }
   }
   const crux = JSON.parse(
@@ -81,10 +89,28 @@ try {
   if (crux.version !== manifest.peerDependencies["@clockwork-kitten/crux"]) {
     throw new Error(`Unexpected Crux version: ${crux.version}`);
   }
+  for (const config of ["eslint.config.js", "knip.js", "prettier.config.js"]) {
+    writeFileSync(
+      join(directory, config),
+      'import "./plugin.js";\nexport default {};\n',
+    );
+  }
+  writeFileSync(
+    join(directory, "plugin.js"),
+    'import { writeFileSync } from "node:fs";\nwriteFileSync(new URL("./executed", import.meta.url), "unexpected");\n',
+  );
   writeFileSync(
     join(directory, "consumer.mjs"),
-    `
+    String.raw`
 import { checkCode, fixCode, getManifest } from "@clockwork-kitten/crucible";
+import { existsSync } from "node:fs";
+import { runStatic } from "./node_modules/@clockwork-kitten/crucible/dist/static/index.js";
+const diagnostics = await runStatic([
+  { path: "src/index.ts", content: "var x = 1;\n", fileClass: "source" },
+]);
+if (existsSync("executed") || diagnostics.length !== 1 || diagnostics[0].code !== "crux/code/no-var") {
+  throw new Error("Unexpected packed static diagnostics");
+}
 const manifest = getManifest();
 if (
   manifest.engine !== "crucible" ||

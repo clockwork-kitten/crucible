@@ -1,12 +1,18 @@
 # Crucible
 
-Crucible is the independent source, test, architecture, and tooling conformance engine for Clockwork Kitten. This initial package is a **non-enforcing skeleton**: it implements no rules, CLI, checks, or fixes. `getManifest` reports the package identity and schema compatibility while declaring zero rules, vectors, capabilities, and fixer write scopes. `checkCode` and `fixCode` reject explicitly rather than returning a passing result. Do not use it to assess compliance.
+Crucible is the independent source, test, architecture, and tooling conformance engine for Clockwork Kitten. The public API is a **non-enforcing skeleton**. Internal static adapters produce diagnostics, not compliance verdicts. `getManifest` reports the package identity and schema compatibility while declaring zero rules, vectors, capabilities, and fixer write scopes. `checkCode` and `fixCode` reject explicitly rather than returning a passing result. Do not use it to assess compliance.
 
 ## API and boundaries
 
 The ESM API accepts a `CodeOptions` object containing an explicit Crux `PolicyLock` and effective `Policy`. Callers supply both from the one Crux instance resolved for their repository; Crucible does not discover policy or import Conform. The skeleton does not yet validate the inputs, the lock, their integrity, or their relationship. Those checks and the engine implementation are future work.
 
 Crux is a peer dependency, currently pinned to the published `@clockwork-kitten/crux@0.1.0-alpha.3`. No compatibility with other Crux versions or integrated bundles is claimed. This package provides no legacy aliases or migrations.
+
+## Static adapter boundary
+
+`src/static/index.ts` accepts classified, repository-relative POSIX paths and text, not a working directory. Callers supply resolved data, not plugins, scripts, or configuration paths. Static checks never load adopter configuration, run tests, install dependencies, or modify the repository. Knip runs in a disposable source projection. Files classified as documentation, Markdown, `llms.txt`, generated and vendor trees are excluded. No new public subpath or legacy command is provided.
+
+See the [static parity ledger](docs/static-parity.md) for the fixture revision, normalized results, unsupported overlays, and limits of the published comparison evidence.
 
 ## Development
 
