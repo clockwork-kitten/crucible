@@ -1,6 +1,6 @@
 # Crucible
 
-Crucible is the independent source, test, architecture, and tooling conformance engine for Clockwork Kitten. This initial package is a **non-enforcing skeleton**: it implements no rules, CLI, checks, or fixes. `getManifest` reports the package identity and schema compatibility while declaring zero rules, vectors, capabilities, and fixer write scopes. `checkCode` and `fixCode` reject explicitly rather than returning a passing result. Do not use it to assess compliance.
+Crucible is the independent source, test, architecture, and tooling conformance engine for Clockwork Kitten. The root API is a **non-enforcing skeleton**. `getManifest` reports the package identity and schema compatibility while declaring zero rules, vectors, capabilities, and fixer write scopes. `checkCode` and `fixCode` reject explicitly rather than returning a passing result. The separate executing adapters produce observations, not compliance verdicts.
 
 ## API and boundaries
 
@@ -8,11 +8,35 @@ The ESM API accepts a `CodeOptions` object containing an explicit Crux `PolicyLo
 
 Crux is a peer dependency, currently pinned to the published `@clockwork-kitten/crux@0.1.0-alpha.3`. No compatibility with other Crux versions or integrated bundles is claimed. This package provides no legacy aliases or migrations.
 
+## Executing adapters
+
+**Trusted repositories only.** Tests, plugins and executable configuration can run arbitrary code with your permissions, twice. This is not a sandbox. Do not invoke these adapters in static checks or untrusted PR jobs. The caller must authorize execution; importing the root API does not load the adapters.
+
+```js
+import { runCoverage, runTests } from "@clockwork-kitten/crucible/executing";
+
+const options = {
+  allowExecution: true,
+  root: process.cwd(),
+  files: ["test/example.mjs"],
+};
+const tests = await runTests(options);
+const coverage = await runCoverage({ ...options, minimumLines: 80 });
+```
+
+Each call runs Node's built-in test runner twice, serially, with unique sorted literal repository-relative NFC paths, no symlinks or discovery, and only `LANG=C` and `TZ=UTC` supplied in the environment. `timeoutMs` (default 60000) bounds each configuration and runner subprocess separately; expiration kills its process group. An optional `config` names an explicit `.mjs` module that must silently default-export only `{ testTimeoutMs: 5000 }` (positive integer milliseconds). This sets Node's per-test limit, not the outer deadline. SHA-256 evidence covers the declared module's bytes (not transitive imports) and the normalized effective `{ args, timeoutMs }` JSON. Arguments omit the machine-specific reporter location.
+
+Results include both attempts, Node version, exit codes on completion, a digest of test outcomes, and `[covered, total]` lines for coverage. Node's line threshold applies to loaded files including tests, not unimported source. Matching observations return `pass`, `fail` or `timeout`; differences return `non-reproducible`, never a passing retry. Matching attempts cannot prove determinism. Invalid inputs, configuration and missing reports reject. No mutation gate, legacy script aliases or implicit policy defaults are provided.
+
+### Parity evidence
+
+`src/executing.test.ts` fixture v1 compares direct Node coverage to the adapter: 2/5 lines passes at 40% and fails at 41%. It also checks file execution order, trust, hashes, a failing then passing test and a stalled process. Crux `0.1.0-alpha.3` publishes no executing vectors; its reconciliation drops Bedrock's `test` and `test:coverage` scripts. These fixtures establish Node runner parity only, not equivalence to an unpublished pre-split Conform runner. No integrated bundle is involved.
+
 ## Development
 
 Install Bun 1.3.14 and Node.js 24 or 26, then run `bun install --frozen-lockfile` and `bun run ci`. CI runs type checking, dead-code and lint checks, formatting, dependency audit, unit tests with coverage, build, and a packed-artifact consumer check. `bun run build` emits Node ESM and declarations to `dist/`; `bun run test:pack` requires a build and installs the tarball plus its Crux peer from npm in a temporary directory.
 
-The supported target environments for the eventual engine are Node.js 24 and 26 on Linux and macOS. This skeleton does not yet perform runtime/environment validation and has no verdict-producing operation.
+Executing adapters require Node.js 24 or 26 on Linux or macOS. Bun is for development, not adapter execution.
 
 ## Publishing
 
