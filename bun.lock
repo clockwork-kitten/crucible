@@ -5,7 +5,7 @@
     "": {
       "name": "@clockwork-kitten/crucible",
       "devDependencies": {
-        "@clockwork-kitten/crux": "0.1.0-alpha.2",
+        "@clockwork-kitten/crux": "0.1.0-alpha.3",
         "@eslint/js": "^9.39.0",
         "@types/node": "^24.10.0",
         "@vitest/coverage-v8": "^4.0.0",
@@ -23,7 +23,7 @@
         "vitest": "^4.0.0",
       },
       "peerDependencies": {
-        "@clockwork-kitten/crux": "0.1.0-alpha.2",
+        "@clockwork-kitten/crux": "0.1.0-alpha.3",
       },
     },
   },
@@ -38,7 +38,7 @@
 
     "@bcoe/v8-coverage": ["@bcoe/v8-coverage@1.0.2", "", {}, "sha512-6zABk/ECA/QYSCQ1NGiVwwbQerUCZ+TQbp64Q3AgmfNvurHH0j8TtXa1qbShXA6qqkpAj4V5W8pP6mLe1mcMqA=="],
 
-    "@clockwork-kitten/crux": ["@clockwork-kitten/crux@0.1.0-alpha.2", "", {}, "sha512-lOb+164amhZze/TKLZR5ARPud+RQr0NejfF57CehKnw1m6CuVbNzauJtb6bh7imunwYPTkSaFDQ8p6uCG+HBHQ=="],
+    "@clockwork-kitten/crux": ["@clockwork-kitten/crux@0.1.0-alpha.3", "", {}, "sha512-7NWduVMDLxX1eO4iNj7B412fzJpgIEMKvzVWKGEu/vDQB8gUpayGPi4RCLU9dfAVhqCBNAHduU5UmXth1NYlbA=="],
 
     "@emnapi/core": ["@emnapi/core@2.0.0-beta.3", "", { "dependencies": { "@emnapi/wasi-threads": "2.2.0", "tslib": "^2.4.0" } }, "sha512-KA+gOBtbifRATmUa/Gpf5C2B2EJ0r4brHUT3XSgACeHREcuiObXH56xd+B3fFsEFbUT04VBEe6MuZiCtMp0tQg=="],
 

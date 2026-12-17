@@ -20,7 +20,7 @@ describe("bootstrap API", () => {
     const manifest = getManifest();
     expect(manifest).toEqual({
       capabilities: [],
-      commandClasses: ["static"],
+      commandClasses: [],
       compatibleSchemaMajors: {
         policy: [1],
         profile: [1],
@@ -45,6 +45,7 @@ describe("bootstrap API", () => {
       validateEngineManifest(manifest),
       JSON.stringify(validateEngineManifest.errors),
     ).toBe(true);
+    expect(manifest.commandClasses).not.toContain("static");
   });
   it.each([
     ["check", checkCode],

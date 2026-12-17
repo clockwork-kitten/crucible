@@ -6,7 +6,7 @@ Crucible is the independent source, test, architecture, and tooling conformance 
 
 The ESM API accepts a `CodeOptions` object containing an explicit Crux `PolicyLock` and effective `Policy`. Callers supply both from the one Crux instance resolved for their repository; Crucible does not discover policy or import Conform. The skeleton does not yet validate the inputs, the lock, their integrity, or their relationship. Those checks and the engine implementation are future work.
 
-Crux is a peer dependency, currently pinned to the published `@clockwork-kitten/crux@0.1.0-alpha.2`. No compatibility with other Crux versions or integrated bundles is claimed. This package provides no legacy aliases or migrations.
+Crux is a peer dependency, currently pinned to the published `@clockwork-kitten/crux@0.1.0-alpha.3`. No compatibility with other Crux versions or integrated bundles is claimed. This package provides no legacy aliases or migrations.
 
 ## Development
 

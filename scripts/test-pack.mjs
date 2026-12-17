@@ -90,6 +90,7 @@ if (
   manifest.engine !== "crucible" ||
   manifest.package.name !== "@clockwork-kitten/crucible" ||
   manifest.package.version !== "${manifest.version}" ||
+  manifest.commandClasses.length !== 0 ||
   manifest.implementedRuleIds.length !== 0 ||
   manifest.vectorCoverageIds.length !== 0 ||
   manifest.capabilities.length !== 0 ||

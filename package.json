@@ -28,10 +28,10 @@
     "tag": "next"
   },
   "peerDependencies": {
-    "@clockwork-kitten/crux": "0.1.0-alpha.2"
+    "@clockwork-kitten/crux": "0.1.0-alpha.3"
   },
   "devDependencies": {
-    "@clockwork-kitten/crux": "0.1.0-alpha.2",
+    "@clockwork-kitten/crux": "0.1.0-alpha.3",
     "@eslint/js": "^9.39.0",
     "@types/node": "^24.10.0",
     "@vitest/coverage-v8": "^4.0.0",

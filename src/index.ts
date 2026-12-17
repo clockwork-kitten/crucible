@@ -12,7 +12,6 @@ const PACKAGE_NAME = "@clockwork-kitten/crucible";
 const CRUX_SCHEMA_MAJOR = 1;
 const RESULT_SCHEMA_MAJOR = 1;
 const RESULT_SCHEMA_MINOR = 0;
-const STATIC_COMMAND_CLASS = "static";
 
 /** Explicit Crux inputs supplied by the caller for a single repository. */
 export type CodeOptions = {
@@ -36,7 +35,7 @@ export async function fixCode(options: CodeOptions): Promise<EngineResult> {
 export function getManifest(): EngineManifest {
   return {
     capabilities: [],
-    commandClasses: [STATIC_COMMAND_CLASS],
+    commandClasses: [],
     compatibleSchemaMajors: {
       policy: [CRUX_SCHEMA_MAJOR],
       profile: [CRUX_SCHEMA_MAJOR],
