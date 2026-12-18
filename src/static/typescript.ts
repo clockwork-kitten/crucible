@@ -5,9 +5,14 @@ import type { Config, Diagnostic, StaticFile } from "./config.js";
 
 const root = "/snapshot/";
 
-export function checkTypes(files: StaticFile[], config: Config): Diagnostic[] {
+export function checkTypes(
+  scripts: StaticFile[],
+  json: StaticFile[],
+  config: Config,
+): Diagnostic[] {
+  const roots = new Set(scripts.map((file) => root + file.path));
   const sources = new Map(
-    files.map((file) => [root + file.path, file.content]),
+    [...scripts, ...json].map((file) => [root + file.path, file.content]),
   );
   const { errors, options } = ts.convertCompilerOptionsFromJson(
     config.typescript,
@@ -35,7 +40,7 @@ export function checkTypes(files: StaticFile[], config: Config): Diagnostic[] {
       ? undefined
       : ts.createSourceFile(name, text, language);
   };
-  const program = ts.createProgram([...sources.keys()], options, host);
+  const program = ts.createProgram([...roots], options, host);
   const findings: Diagnostic[] = [];
   if (config.order.includes("typescript")) {
     for (const diagnostic of ts.getPreEmitDiagnostics(program)) {
@@ -54,7 +59,7 @@ export function checkTypes(files: StaticFile[], config: Config): Diagnostic[] {
   }
   if (config.order.includes("architecture")) {
     for (const file of program.getSourceFiles()) {
-      if (sources.has(file.fileName))
+      if (roots.has(file.fileName))
         findings.push(...architecture(file, config));
     }
   }

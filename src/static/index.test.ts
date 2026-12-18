@@ -26,6 +26,49 @@ describe("published Crux static vectors", () => {
 });
 
 describe("generated static checks", () => {
+  it("resolves only imported snapshot JSON and checks its inferred types", async () => {
+    const result = await runStatic(
+      [
+        source(
+          "src/index.ts",
+          'import data from "./data.json";\nexport const count: number = data.count;\n',
+        ),
+        source("src/data.json", '{"count": 3}'),
+        source("src/unreferenced.json", "not JSON"),
+      ],
+      { disabled: ["prettier", "knip"] },
+    );
+    expect(result).toEqual([]);
+  });
+  it("reports missing JSON even when the file exists in the working directory", async () => {
+    const result = await runStatic(
+      [
+        source(
+          "src/index.ts",
+          'import data from "../package.json";\nexport default data;\n',
+        ),
+      ],
+      { disabled: ["prettier", "knip"] },
+    );
+    expect(result).toMatchObject([
+      { code: "TS2307", path: "src/index.ts", tool: "typescript" },
+    ]);
+  });
+  it("uses JSON values for type checking rather than treating imports as any", async () => {
+    const result = await runStatic(
+      [
+        source(
+          "src/index.ts",
+          'import data from "./data.json";\nexport const count: number = data.count;\n',
+        ),
+        source("src/data.json", '{"count": "three"}'),
+      ],
+      { disabled: ["prettier", "knip"] },
+    );
+    expect(result).toMatchObject([
+      { code: "TS2322", path: "src/index.ts", tool: "typescript" },
+    ]);
+  });
   it("normalizes unordered policy inputs", () => {
     expect(
       JSON.stringify(generateConfig({ forbiddenTerms: ["z", "a", "a"] })),

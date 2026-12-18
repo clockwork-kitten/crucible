@@ -88,8 +88,10 @@ export async function runStatic(
     sources.length > 0 &&
     (config.order.includes("typescript") ||
       config.order.includes("architecture"))
-  )
-    findings.push(...checkTypes(sources, config));
+  ) {
+    const json = input.filter((file) => file.path.endsWith(".json"));
+    findings.push(...checkTypes(sources, json, config));
+  }
   return findings.toSorted(
     (a, b) =>
       config.order.indexOf(a.tool) - config.order.indexOf(b.tool) ||
