@@ -46,12 +46,8 @@ export const valid = {
   result: ajv.compile<EngineResult>(result),
 };
 
-export function hash(value: unknown): string {
-  return createHash("sha256").update(canonical(value)).digest("hex");
-}
-
 // JCS uses ECMAScript primitive serialization and UTF-16 key ordering.
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value))
     return `[${Array.from(value, canonical).join(",")}]`;
   if (value !== null && typeof value === "object") {
@@ -70,4 +66,8 @@ function canonical(value: unknown): string {
   )
     return JSON.stringify(value);
   throw new TypeError("Expected canonical JSON data");
+}
+
+export function hash(value: unknown): string {
+  return createHash("sha256").update(canonical(value)).digest("hex");
 }

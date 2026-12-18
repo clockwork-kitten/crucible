@@ -8,6 +8,9 @@
   },
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "crucible": "dist/cli.js"
+  },
   "engines": {
     "node": "^24.0.0 || ^26.0.0"
   },
@@ -58,6 +61,7 @@
   },
   "knip": {
     "entry": [
+      "src/cli.ts",
       "src/index.ts",
       "src/static/index.ts",
       "src/executing.ts",
@@ -69,6 +73,7 @@
     "check": "tsc --noEmit && knip && eslint . && prettier --check . && bun audit",
     "test": "vitest run --coverage",
     "test:pack": "node scripts/test-pack.mjs",
+    "test:public": "node scripts/test-pack.mjs --public",
     "ci": "bun run check && bun run test && bun run build && bun run test:pack"
   }
 }

@@ -1,13 +1,72 @@
 name: Publish
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact reviewed prerelease version on main
+        required: true
+        type: string
+
+concurrency: crucible-publish
 
 permissions:
   contents: read
 
 jobs:
   verify:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: [24, 26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - name: Require the reviewed prerelease
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node -e 'const {version} = require("./package.json"); if (version !== process.env.VERSION || !/^\d+\.\d+\.\d+-alpha\.\d+$/.test(version)) process.exit(1)'
+      - run: bun install --frozen-lockfile
+      - run: bun run ci
+        env:
+          RELEASE_CANDIDATE: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 24 }}
+      - uses: actions/upload-artifact@v7
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        with:
+          name: candidate
+          path: crucible.tgz
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      integrity: ${{ steps.digest.outputs.integrity }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: candidate
+      - id: digest
+        run: |
+          digest=$(openssl dgst -sha512 -binary crucible.tgz | openssl base64 -A)
+          echo "integrity=sha512-$digest" >> "$GITHUB_OUTPUT"
+      - run: npm publish ./crucible.tgz --ignore-scripts --provenance --access public --tag next
+  public-proof:
+    needs: publish
     strategy:
       fail-fast: false
       matrix:
@@ -23,24 +82,6 @@ jobs:
         with:
           bun-version: 1.3.14
       - run: bun install --frozen-lockfile
-      - run: bun run ci
-      - name: Verify tag matches package version
-        run: node -e 'if (process.env.GITHUB_REF_NAME !== "v" + require("./package.json").version) process.exit(1)'
-  publish:
-    needs: verify
-    runs-on: ubuntu-latest
-    environment: npm-publish
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
-      - run: bun install --frozen-lockfile
-      - run: bun run build
-      - run: npm publish --provenance --access public
+      - run: bun run test:public
+        env:
+          EXPECTED_INTEGRITY: ${{ needs.publish.outputs.integrity }}

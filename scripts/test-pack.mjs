@@ -1,15 +1,35 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import metadata from "../package.json" with { type: "json" };
+
 const { join, resolve } = path;
+const published = process.argv.includes("--public");
+const candidate = `${metadata.name}@${metadata.version}`;
+const registry = "--registry=https://registry.npmjs.org/";
+const peer = "@clockwork-kitten/crux";
+const version = "0.1.0-alpha.3";
 
 const directory = mkdtempSync(join(tmpdir(), "crucible-pack-"));
 try {
   const output = execFileSync(
     "npm",
-    ["pack", "--json", "--pack-destination", directory],
+    [
+      "pack",
+      "--json",
+      "--pack-destination",
+      directory,
+      registry,
+      ...(published ? [candidate] : []),
+    ],
     {
       encoding: "utf8",
     },
@@ -19,6 +39,8 @@ try {
   const expected = [
     "LICENSE",
     "README.md",
+    "dist/cli.d.ts",
+    "dist/cli.js",
     "dist/contracts.d.ts",
     "dist/contracts.js",
     "dist/executing.d.ts",
@@ -38,22 +60,88 @@ try {
   if (JSON.stringify(files) !== JSON.stringify(expected)) {
     throw new Error(`Unexpected package contents: ${JSON.stringify(files)}`);
   }
+  const archive = join(directory, packed.filename);
+  if (published) {
+    const distribution = JSON.parse(
+      execFileSync("npm", ["view", candidate, "dist", "--json", registry], {
+        encoding: "utf8",
+      }),
+    );
+    if (
+      distribution.integrity !== packed.integrity ||
+      distribution.attestations?.provenance?.predicateType !==
+        "https://slsa.dev/provenance/v1" ||
+      (process.env.EXPECTED_INTEGRITY &&
+        distribution.integrity !== process.env.EXPECTED_INTEGRITY)
+    )
+      throw new Error(
+        "Missing public provenance or mismatched tarball integrity",
+      );
+  }
+  for (const manager of ["npm", "bun"]) {
+    verify(
+      manager,
+      mkdtempSync(join(directory, `${manager}-`)),
+      published ? candidate : archive,
+      files,
+      packed,
+    );
+  }
+  if (!published && process.env.RELEASE_CANDIDATE === "true") {
+    copyFileSync(archive, "crucible.tgz");
+  }
+} finally {
+  rmSync(directory, { force: true, recursive: true });
+}
+
+function verify(manager, directory, spec, files, packed) {
+  const npm = manager === "npm";
+  const lockfile = npm ? "package-lock.json" : "bun.lock";
   writeFileSync(
     join(directory, "package.json"),
     '{"private":true,"type":"module"}',
   );
   execFileSync(
-    "npm",
+    manager,
     [
-      "install",
-      "--package-lock=true",
+      ...(npm
+        ? ["install", "--package-lock=true", "--no-audit", "--no-fund"]
+        : ["add"]),
       "--ignore-scripts",
-      "--no-audit",
-      "--no-fund",
-      join(directory, packed.filename),
+      registry,
+      spec,
+      `${peer}@${version}`,
     ],
     { cwd: directory, stdio: "inherit" },
   );
+  if (published && npm) {
+    execFileSync("npm", ["audit", "signatures", registry], {
+      cwd: directory,
+      stdio: "inherit",
+    });
+  }
+  const lock = npm
+    ? JSON.parse(readFileSync(join(directory, lockfile), "utf8"))
+    : JSON.parse(
+        execFileSync(
+          "bun",
+          [
+            "-e",
+            'console.log(JSON.stringify(Bun.JSONC.parse(await Bun.file("bun.lock").text())))',
+          ],
+          { cwd: directory, encoding: "utf8" },
+        ),
+      );
+  const integrity = npm
+    ? lock.packages[`node_modules/${peer}`].integrity
+    : lock.packages[peer].at(-1);
+  if (published) {
+    const installedIntegrity = npm
+      ? lock.packages[`node_modules/${metadata.name}`].integrity
+      : lock.packages[metadata.name].at(-1);
+    if (installedIntegrity !== packed.integrity)
+      throw new Error(`Unexpected ${manager} package integrity`);
+  }
   const manifest = JSON.parse(
     readFileSync(
       join(directory, "node_modules/@clockwork-kitten/crucible/package.json"),
@@ -95,7 +183,12 @@ try {
       "utf8",
     ),
   );
-  if (crux.version !== manifest.peerDependencies["@clockwork-kitten/crux"]) {
+  if (
+    manifest.version !== metadata.version ||
+    crux.version !== version ||
+    manifest.peerDependencies[peer] !== version ||
+    manifest.devDependencies[peer] !== version
+  ) {
     throw new Error(`Unexpected Crux version: ${crux.version}`);
   }
   for (const config of ["eslint.config.js", "knip.js", "prettier.config.js"]) {
@@ -118,7 +211,8 @@ try {
 import { checkCode, fixCode, getManifest } from "@clockwork-kitten/crucible";
 import effectivePolicy from "@clockwork-kitten/crux/policy/existing-behavior" with {type:"json"};
 import { deepStrictEqual } from "node:assert";
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 const peerPath = "@clockwork-kitten/crux/policy/existing-behavior";
 if (createRequire(import.meta.url).resolve(peerPath) !== createRequire(import.meta.resolve("@clockwork-kitten/crucible")).resolve(peerPath)) {
@@ -147,7 +241,7 @@ if (
 const environment = {
   nodeMajor: Number(process.versions.node.split(".")[0]),
   operatingSystem: process.platform,
-  packageManagerLock: "package-lock.json",
+  packageManagerLock: "${lockfile}",
   verdictRuntime: "node"
 };
 const context = {
@@ -162,7 +256,7 @@ for (const operation of [checkCode, fixCode]) {
 const registryUrl = "https://registry.npmjs.org/";
 const policyPackage = {
   name: "@clockwork-kitten/crux", version: "${crux.version}", registryUrl,
-  integrity: JSON.parse(readFileSync("package-lock.json", "utf8")).packages["node_modules/@clockwork-kitten/crux"].integrity
+  integrity: "${integrity}"
 };
 function component(componentId, role) {
   return {
@@ -184,6 +278,27 @@ const lock = {
   repository: {profile: "static", declaredShape: "typescript-package"}
 };
 const standalone = await checkCode({...context, lock, effectivePolicy});
+const bin = "./node_modules/.bin/crucible";
+function cli(command, options, status, runtime = bin) {
+  const child = spawnSync(runtime, runtime === bin ? [command] : [bin, command], {
+    input: JSON.stringify(options), encoding: "utf8"
+  });
+  if (child.error) throw child.error;
+  deepStrictEqual(child.status, status, child.stderr);
+  return status === 2 ? child.stdout : JSON.parse(child.stdout);
+}
+const options = {...context, lock, effectivePolicy};
+deepStrictEqual(cli("check", options, 0), standalone);
+deepStrictEqual(cli("fix", options, 0), await fixCode(options));
+deepStrictEqual(cli("check", {...options, lock:null}, 1).completionState, "unlocked");
+deepStrictEqual(cli("legacy", options, 2), "");
+deepStrictEqual(cli("check", {}, 2), "");
+for (const change of [{nodeMajor:22}, {operatingSystem:"win32"}, {verdictRuntime:"bun"}]) {
+  const unsupported = cli("check", {...options, environment:{...environment,...change}}, 1);
+  deepStrictEqual(unsupported.classification, "fail");
+  deepStrictEqual(unsupported.completionState, "unsupported");
+}
+deepStrictEqual(cli("check", options, 1, "bun").completionState, "unsupported");
 const payload = JSON.stringify({...context, lock, effectivePolicy, runId: "integrated"});
 const integrated = await checkCode(JSON.parse(payload));
 deepStrictEqual(integrated, {...standalone, runId: "integrated"});
@@ -259,8 +374,6 @@ void fixCode({ effectivePolicy });
     { cwd: directory, stdio: "inherit" },
   );
   console.log(
-    `Packed artifact verified: ${packed.name}@${packed.version}; files: ${files.join(", ")}`,
+    `${manager} verified ${candidate} ${packed.integrity} with ${peer}@${version} ${integrity} on ${process.platform} ${process.version}`,
   );
-} finally {
-  rmSync(directory, { force: true, recursive: true });
 }
