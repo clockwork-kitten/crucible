@@ -77,12 +77,6 @@ export async function runStatic(
   if (config.order.includes("prettier")) {
     for (const file of input) findings.push(...(await format(file, config)));
   }
-  if (
-    sources.length > 0 &&
-    (config.order.includes("typescript") ||
-      config.order.includes("architecture"))
-  )
-    findings.push(...checkTypes(sources, config));
   if (config.order.includes("knip"))
     findings.push(
       ...checkKnip(
@@ -90,6 +84,12 @@ export async function runStatic(
         config,
       ),
     );
+  if (
+    sources.length > 0 &&
+    (config.order.includes("typescript") ||
+      config.order.includes("architecture"))
+  )
+    findings.push(...checkTypes(sources, config));
   return findings.toSorted(
     (a, b) =>
       config.order.indexOf(a.tool) - config.order.indexOf(b.tool) ||

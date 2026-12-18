@@ -60,9 +60,10 @@ describe("generated static checks", () => {
     ).toEqual([
       ["eslint", "src/index.ts", "crux/code/no-explicit-any", 3, 20],
       ["prettier", "src/index.ts", "format", 1, 1],
-      ["typescript", "src/index.ts", "TS2322", 4, 7],
       ["knip", "src/private/db.ts", "exports", 1, 14],
       ["knip", "src/unused.ts", "files", 1, 1],
+      ["typescript", "src/index.ts", "TS2322", 4, 7],
+      ["typescript", "src/index.ts", "TS6133", 4, 7],
       ["architecture", "src/index.ts", "forbidden-import", 1, 8],
       ["comments", "src/index.ts", "forbidden-term", 2, 1],
     ]);

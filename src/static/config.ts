@@ -9,8 +9,8 @@ export type StaticFile = {
 const order = [
   "eslint",
   "prettier",
-  "typescript",
   "knip",
+  "typescript",
   "architecture",
   "comments",
 ] as const;
@@ -85,13 +85,24 @@ export function generateConfig(options: StaticOptions = {}) {
     prettier: {},
     typescript: {
       allowJs: true,
+      esModuleInterop: true,
+      forceConsistentCasingInFileNames: true,
+      isolatedModules: true,
       jsx: "preserve",
       module: "ESNext",
       moduleResolution: "Bundler",
       noEmit: true,
+      noFallthroughCasesInSwitch: true,
+      noImplicitOverride: true,
+      noUncheckedIndexedAccess: true,
+      noUnusedLocals: true,
+      noUnusedParameters: true,
+      resolveJsonModule: true,
+      skipLibCheck: true,
       strict: true,
       target: "ES2022",
       types: [],
+      verbatimModuleSyntax: true,
     },
   };
 }
