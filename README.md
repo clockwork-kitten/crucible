@@ -20,7 +20,9 @@ Crux is a peer dependency, currently pinned to the published `@clockwork-kitten/
 
 ### Command line
 
-Run `crucible check < snapshot.json` or `crucible fix < snapshot.json` under Node.js 24 or 26 on Linux or macOS. Standard input is one JSON `CodeOptions` object, including the complete classified snapshot and explicit policy described above. Neither command discovers files, loads plugins or writes fixes. Standard output is one canonical JSON engine result. Exit codes are 0 (pass), 1 (fail), 2 (invalid invocation, diagnostic on stderr) and 3 (pass requiring review). Unsupported environment records fail with `completionState: "unsupported"`. Bun can install the package but cannot run a supported verdict.
+Run `crucible check < snapshot.json` or `crucible fix < snapshot.json` under Node.js 24 or 26 on Linux or macOS. Standard input is one JSON `CodeOptions` object, including the complete classified snapshot and explicit policy described above. Neither command discovers files, loads plugins or writes fixes. Standard output is one canonical JSON engine result. Exit codes are 0 (pass), 1 (fail), 2 (invalid invocation, diagnostic on stderr) and 3 (pass requiring review). Unsupported environment records fail with `completionState: "unsupported"`.
+
+Bun can install Crucible but cannot run a supported verdict. If Bun runs the CLI, stderr shows how to retry under Node.js 24 or 26: `node ./node_modules/.bin/crucible check < snapshot.json` (or substitute `fix`).
 
 ### Engine evidence
 

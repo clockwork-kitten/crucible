@@ -9,6 +9,11 @@ if ((command !== "check" && command !== "fix") || extra.length > 0) {
   console.error("Usage: crucible check|fix < snapshot.json");
   process.exitCode = 2;
 } else {
+  if (process.versions.bun !== undefined) {
+    console.error(
+      `unsupported-environment: Bun cannot run Crucible. Use Node.js 24 or 26: node ./node_modules/.bin/crucible ${command} < snapshot.json`,
+    );
+  }
   try {
     const operation = command === "check" ? checkCode : fixCode;
     const result = await operation(JSON.parse(readFileSync(0, "utf8")));

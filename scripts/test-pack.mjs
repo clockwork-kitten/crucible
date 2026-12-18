@@ -285,6 +285,10 @@ function cli(command, options, status, runtime = bin) {
   });
   if (child.error) throw child.error;
   deepStrictEqual(child.status, status, child.stderr);
+  if (runtime === "bun") {
+    deepStrictEqual(child.stderr.includes("Node.js 24 or 26"), true);
+    deepStrictEqual(child.stderr.includes("node ./node_modules/.bin/crucible " + command + " < snapshot.json"), true);
+  }
   return status === 2 ? child.stdout : JSON.parse(child.stdout);
 }
 const options = {...context, lock, effectivePolicy};
@@ -298,7 +302,11 @@ for (const change of [{nodeMajor:22}, {operatingSystem:"win32"}, {verdictRuntime
   deepStrictEqual(unsupported.classification, "fail");
   deepStrictEqual(unsupported.completionState, "unsupported");
 }
-deepStrictEqual(cli("check", options, 1, "bun").completionState, "unsupported");
+for (const command of ["check", "fix"]) {
+  const result = cli(command, options, 1, "bun");
+  deepStrictEqual(result.classification, "fail");
+  deepStrictEqual(result.completionState, "unsupported");
+}
 const payload = JSON.stringify({...context, lock, effectivePolicy, runId: "integrated"});
 const integrated = await checkCode(JSON.parse(payload));
 deepStrictEqual(integrated, {...standalone, runId: "integrated"});
