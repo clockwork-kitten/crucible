@@ -1,6 +1,6 @@
 {
   "name": "@clockwork-kitten/crucible",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "description": "Source, test, architecture, and tooling conformance engine",
   "repository": {
     "type": "git",

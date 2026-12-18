@@ -24,7 +24,7 @@ Run `crucible check < snapshot.json` or `crucible fix < snapshot.json` under Nod
 
 ### Engine evidence
 
-Run `bun run vitest run src/index.test.ts` after installation. `crucible-fixture-v1` is a synthetic caller fixture, not a released bundle. It uses Crucible `0.1.0-alpha.0`, repository revision `5e1b523b34c58d744c93db3654e9eff6eeccd5ce` and Crux vector revision `3f7035d1c9b11cef83e30d450e463ee84106d525`. Published policy yields 12 informational dispositions and zero failures. A test-only copy sets the 12 rules to error to exercise every vector and reject each inverted expectation. Direct and serialized integrated inputs in opposite file orders yield identical partials except run ID: `src/a.ts` strict-equality and `src/index.ts` no-var, both active, two errors, `fail`. These tests do not load another engine or alter the reviewed static ledger.
+Run `bun run vitest run src/index.test.ts` after installation. `crucible-fixture-v1` is a synthetic caller fixture, not a released bundle. It uses Crucible `0.1.0-alpha.1`, repository revision `5e1b523b34c58d744c93db3654e9eff6eeccd5ce` and Crux vector revision `3f7035d1c9b11cef83e30d450e463ee84106d525`. Published policy yields 12 informational dispositions and zero failures. A test-only copy sets the 12 rules to error to exercise every vector and reject each inverted expectation. Direct and serialized integrated inputs in opposite file orders yield identical partials except run ID: `src/a.ts` strict-equality and `src/index.ts` no-var, both active, two errors, `fail`. These tests do not load another engine or alter the reviewed static ledger.
 
 ## Static adapter boundary
 
