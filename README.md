@@ -18,9 +18,15 @@ For applicable rules, repository overrides set severity or mark a disabled rule 
 
 Crux is a peer dependency, currently pinned to the published `@clockwork-kitten/crux@0.1.0-alpha.3`. No compatibility with other Crux versions or integrated bundles is claimed. This package provides no legacy aliases or migrations.
 
+### Command line
+
+Run `crucible check < snapshot.json` or `crucible fix < snapshot.json` under Node.js 24 or 26 on Linux or macOS. Standard input is one JSON `CodeOptions` object, including the complete classified snapshot and explicit policy described above. Neither command discovers files, loads plugins or writes fixes. Standard output is one canonical JSON engine result. Exit codes are 0 (pass), 1 (fail), 2 (invalid invocation, diagnostic on stderr) and 3 (pass requiring review). Unsupported environment records fail with `completionState: "unsupported"`.
+
+Bun can install Crucible but cannot run a supported verdict. If Bun runs the CLI, stderr shows how to retry under Node.js 24 or 26: `node ./node_modules/.bin/crucible check < snapshot.json` (or substitute `fix`).
+
 ### Engine evidence
 
-Run `bun run vitest run src/index.test.ts` after installation. `crucible-fixture-v1` is a synthetic caller fixture, not a released bundle. It uses Crucible `0.1.0-alpha.0`, repository revision `5e1b523b34c58d744c93db3654e9eff6eeccd5ce` and Crux vector revision `3f7035d1c9b11cef83e30d450e463ee84106d525`. Published policy yields 12 informational dispositions and zero failures. A test-only copy sets the 12 rules to error to exercise every vector and reject each inverted expectation. Direct and serialized integrated inputs in opposite file orders yield identical partials except run ID: `src/a.ts` strict-equality and `src/index.ts` no-var, both active, two errors, `fail`. These tests do not load another engine or alter the reviewed static ledger.
+Run `bun run vitest run src/index.test.ts` after installation. `crucible-fixture-v1` is a synthetic caller fixture, not a released bundle. It uses Crucible `0.1.0-alpha.1`, repository revision `5e1b523b34c58d744c93db3654e9eff6eeccd5ce` and Crux vector revision `3f7035d1c9b11cef83e30d450e463ee84106d525`. Published policy yields 12 informational dispositions and zero failures. A test-only copy sets the 12 rules to error to exercise every vector and reject each inverted expectation. Direct and serialized integrated inputs in opposite file orders yield identical partials except run ID: `src/a.ts` strict-equality and `src/index.ts` no-var, both active, two errors, `fail`. These tests do not load another engine or alter the reviewed static ledger.
 
 ## Static adapter boundary
 
@@ -58,10 +64,14 @@ These are new adapters, so `src/executing.test.ts` fixture v1 compares against d
 
 ## Development
 
-Install Bun 1.3.14 and Node.js 24 or 26, then run `bun install --frozen-lockfile` and `bun run ci`. CI runs type checking, dead-code and lint checks, formatting, dependency audit, unit tests with coverage, build, and a packed-artifact consumer check. `bun run build` emits Node ESM and declarations to `dist/`; `bun run test:pack` requires a build and installs the tarball plus its Crux peer from npm in a temporary directory.
+Install Bun 1.3.14 and Node.js 24 or 26, then run `bun install --frozen-lockfile` and `bun run ci`. CI runs type checking, dead-code and lint checks, formatting, dependency audit, unit tests with coverage, build, and a packed-artifact consumer check. `bun run build` emits Node ESM and declarations to `dist/`; `bun run test:pack` requires a build and installs the tarball and exact public Crux peer in separate npm and Bun projects. Each exercises the installed ESM, declarations, executable, locked and unlocked results, and unsupported environments.
 
 Executing adapters require Node.js 24 or 26 on Linux or macOS. Bun is for development, not adapter execution.
 
 ## Publishing
 
-Publishing is configured for a version-matching `v*` tag after the full OS/Node CI matrix passes. Configure npm trusted publishing for this repository's `.github/workflows/publish.yml` and protect the GitHub `npm-publish` environment before publishing. The workflow uses OIDC and provenance, not a long-lived npm token. Protect `main` and require pull requests before merging. The workflow does not itself configure npm, GitHub environment protection, or branch protection.
+Before release, configure the npm trusted publisher for `clockwork-kitten/crucible`, workflow `publish.yml`, environment `npm-publish`. Require human review and restrict deployments to `main` in that GitHub environment. Protect `main` with required pull requests. These are external prerequisites, not settings applied by the workflow.
+
+Manually dispatch **Publish** on `main` with the exact reviewed `package.json` version (`X.Y.Z-alpha.N`). Tags do not trigger publication. After the Linux/macOS × Node 24/26 matrix passes, approve the environment deployment for the reviewed commit. Only this job can request an OIDC token. It publishes the tested Linux Node 24 tarball publicly under `next` with provenance, without an npm secret.
+
+The public proof repeats the matrix against the exact npm version, checks its SHA-512 integrity against the published archive, requires SLSA provenance and verifies registry signatures and attestations with `npm audit signatures`. To repeat after publication, run `EXPECTED_INTEGRITY='sha512-…' bun run test:public` from the release commit using the candidate integrity printed during verification. If registry propagation delays verification, rerun only the failed proof jobs, not publication.
