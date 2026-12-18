@@ -34,7 +34,7 @@ export async function evaluate(
   }
   const profile = policy.profiles.find((p) => p.profileId === result.profile);
   checkReferences(options, result);
-  const baseMismatch = hash(policy) !== basePolicyHash;
+  const baseMismatch = !matchesBase(policy, options.repositoryGlossary);
   if (result.findings.length === 0 && baseMismatch)
     reportBaseMismatch(policy, result);
   if (
@@ -373,6 +373,31 @@ function matches(
   return (
     selectors.include.some((pattern) => matchesGlob(path, pattern)) &&
     !selectors.exclude.some((pattern) => matchesGlob(path, pattern))
+  );
+}
+
+// Verify the caller's normalized result by removing only exact, unique additions.
+// No configuration discovery, merging or policy resolution happens here.
+function matchesBase(
+  policy: Policy,
+  additions?: Policy["studioGlossary"],
+): boolean {
+  if (!additions) return hash(policy) === basePolicyHash;
+  const terms = new Map(
+    additions.map(({ definition, term }) => [term, definition]),
+  );
+  const glossary = policy.studioGlossary;
+  if (
+    terms.size !== additions.length ||
+    new Set(glossary.map((entry) => entry.term)).size !== glossary.length
+  )
+    return false;
+  const studioGlossary = glossary.filter(
+    ({ definition, term }) => terms.get(term) !== definition,
+  );
+  return (
+    glossary.length - studioGlossary.length === terms.size &&
+    hash({ ...policy, studioGlossary }) === basePolicyHash
   );
 }
 

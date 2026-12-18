@@ -39,6 +39,25 @@ afterEach(() => {
   delete testPeer.digest;
 });
 
+// Exercise implementation guards as if the unsupported requirement came from
+// a future trusted peer, not from a repository editing the published policy.
+async function checkFutureRequirement(
+  options: Locked,
+  operation: typeof checkCode,
+) {
+  const digest = hash(options.effectivePolicy);
+  testPeer.digest = digest;
+  options.lock.effectivePolicyHash = digest;
+  options.lock.effectivePolicyInputs[0].contentHash = digest;
+  const result = await operation(options);
+  expect(result).toMatchObject({
+    classification: "fail",
+    completionState: "integrity-failure",
+    counts: { failing: 1, info: 11, total: 12 },
+  });
+  return result.findings[0];
+}
+
 function fixture(promote = true): Locked {
   const data: unknown = structuredClone(published);
   if (!valid.policy(data)) throw new Error("Invalid published policy");
@@ -143,6 +162,87 @@ function verifyVector(
 }
 
 describe("engine contract fixture v1", () => {
+  it("binds the published base, glossary additions and normalized policy independently", async () => {
+    const options = fixture(false);
+    const repositoryGlossary = [
+      { definition: "Repository widget", term: "widget" },
+    ];
+    options.effectivePolicy.studioGlossary.push(
+      ...structuredClone(repositoryGlossary),
+    );
+    options.lock.effectivePolicyInputs.unshift({
+      contentHash: hash(repositoryGlossary),
+      inputId: "glossary.json",
+      kind: "repository-config",
+    });
+    options.lock.effectivePolicyHash = hash(options.effectivePolicy);
+    const input = { ...options, repositoryGlossary };
+    for (const operation of [checkCode, fixCode]) {
+      const result = await operation(input);
+      expect(result).toMatchObject({
+        classification: "pass",
+        completionState: "complete",
+        counts: { failing: 0, info: 12, total: 12 },
+        effectivePolicyHash: options.lock.effectivePolicyHash,
+      });
+      expect(
+        result.findings.every((item) => item.disposition === "not-enforced"),
+      ).toBe(true);
+      for (const change of [
+        (copy: typeof input) =>
+          (copy.lock.effectivePolicyInputs[0].contentHash = hash("wrong")),
+        (copy: typeof input) =>
+          (copy.lock.effectivePolicyInputs[1].contentHash =
+            copy.lock.effectivePolicyHash),
+        (copy: typeof input) =>
+          (copy.lock.effectivePolicyHash = hash(published)),
+        (copy: typeof input) =>
+          (copy.repositoryGlossary[0].definition = "unlocked"),
+      ]) {
+        const copy = structuredClone(input);
+        change(copy);
+        expect(await operation(copy)).toMatchObject({
+          classification: "fail",
+          completionState: "compatibility-failure",
+        });
+      }
+    }
+  });
+  it.each([
+    "unbound",
+    "replacement",
+    "duplicate",
+    "edited-rule",
+    "mismatched-definition",
+  ])("rejects a rehashed %s glossary policy", async (edit) => {
+    const options = fixture(false);
+    const repositoryGlossary = [
+      { definition: "Repository widget", term: "widget" },
+    ];
+    const policy = options.effectivePolicy;
+    if (edit === "replacement") policy.studioGlossary[0].definition = "edited";
+    if (edit === "duplicate")
+      repositoryGlossary[0].term = policy.studioGlossary[0].term;
+    if (edit === "edited-rule") policy.rules.pop();
+    policy.studioGlossary.push(...structuredClone(repositoryGlossary));
+    if (edit === "mismatched-definition")
+      repositoryGlossary[0].definition = "Absent from normalized policy";
+    if (edit !== "unbound") {
+      options.repositoryGlossary = repositoryGlossary;
+      options.lock.effectivePolicyInputs.unshift({
+        contentHash: hash(repositoryGlossary),
+        inputId: "glossary.json",
+        kind: "repository-config",
+      });
+    }
+    options.lock.effectivePolicyHash = hash(policy);
+    for (const operation of [checkCode, fixCode]) {
+      expect(await operation(options)).toMatchObject({
+        classification: "fail",
+        completionState: "integrity-failure",
+      });
+    }
+  });
   it.each([
     "delete",
     "owner",
@@ -166,10 +266,7 @@ describe("engine contract fixture v1", () => {
     if (edit === "vectors") rule.vectors.pop();
     if (edit === "promotion")
       Object.assign(rule, { defaultSeverity: "error", lifecycle: "error" });
-    options.lock.effectivePolicyHash =
-      options.lock.effectivePolicyInputs[0].contentHash = hash(
-        options.effectivePolicy,
-      );
+    options.lock.effectivePolicyHash = hash(options.effectivePolicy);
     for (const operation of [checkCode, fixCode])
       expect(await operation(options)).toMatchObject({
         classification: "fail",
@@ -473,7 +570,7 @@ describe("engine contract fixture v1", () => {
           kind: "exception-ledger",
         },
         {
-          contentHash: hash(options.effectivePolicy),
+          contentHash: hash(published),
           inputId: "policy.json",
           kind: "base-policy",
         },
@@ -557,13 +654,11 @@ describe("engine contract fixture v1", () => {
       Object.assign(rule, { defaultSeverity: "error", lifecycle: "error" });
       if (state === "unknown") rule.ruleId = "crux/code/unknown";
       else rule.implementation.capabilities.push("missing");
-      options.lock.effectivePolicyHash =
-        options.lock.effectivePolicyInputs[0].contentHash = hash(
-          options.effectivePolicy,
-        );
-      expect(await checkCode(options)).toMatchObject({
-        classification: "fail",
-        findings: [{ kind: "integrity", state }],
+      expect(await checkFutureRequirement(options, checkCode)).toMatchObject({
+        evidence: { identity: rule.aspect },
+        kind: "integrity",
+        ruleId: rule.ruleId,
+        state,
       });
     },
   );
@@ -579,14 +674,11 @@ describe("engine contract fixture v1", () => {
       maxPasses: 1,
       writableFileClasses: ["documentation"],
     };
-    options.lock.effectivePolicyHash =
-      options.lock.effectivePolicyInputs[0].contentHash = hash(
-        options.effectivePolicy,
-      );
-    expect(await fixCode(options)).toMatchObject({
-      classification: "fail",
-      completionState: "integrity-failure",
-      findings: [{ fixStatus: "not-fixable", state: "unimplemented" }],
+    expect(await checkFutureRequirement(options, fixCode)).toMatchObject({
+      evidence: { identity: rule.aspect },
+      fixStatus: "not-fixable",
+      ruleId,
+      state: "unimplemented",
     });
   });
   it("limits checks to selected paths and fails incomplete scope", async () => {
@@ -613,13 +705,11 @@ describe("engine contract fixture v1", () => {
     );
     if (!rule) throw new Error("Missing fixture rule");
     rule.suppressionFormIds.push("unknown");
-    options.lock.effectivePolicyHash =
-      options.lock.effectivePolicyInputs[0].contentHash = hash(
-        options.effectivePolicy,
-      );
-    expect(await checkCode(options)).toMatchObject({
-      classification: "fail",
-      findings: [{ disposition: "active", kind: "integrity", ruleId }],
+    expect(await checkFutureRequirement(options, checkCode)).toMatchObject({
+      disposition: "active",
+      evidence: { identity: rule.aspect },
+      kind: "integrity",
+      ruleId,
     });
   });
   it("rejects invalid snapshots and malformed locks before analysis", async () => {

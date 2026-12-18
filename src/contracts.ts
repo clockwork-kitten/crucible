@@ -36,6 +36,9 @@ const ajv = new Ajv2020({
 export const valid = {
   baseline: ajv.compile<Baseline>(baseline),
   exceptions: ajv.compile<ExceptionLedger>(exception),
+  glossary: ajv.compile<Policy["studioGlossary"]>(
+    policy.properties.studioGlossary,
+  ),
   lock: ajv.compile<PolicyLock>(lock),
   manifest: ajv.compile<EngineManifest>(manifest),
   policy: ajv.compile<Policy>(policy),

@@ -37,6 +37,8 @@ export type CodeOptions = {
   files: readonly StaticFile[];
   lock: null | PolicyLock;
   repository: EngineResult["repository"];
+  /** Normalized repository-config glossary entries already included in effectivePolicy. */
+  repositoryGlossary?: Policy["studioGlossary"];
   repositoryPolicy?: RepositoryPolicy;
   runId: string;
   scope: EngineResult["scope"];
@@ -94,9 +96,9 @@ function compatible(
   const capabilities = [
     ...new Set(components.flatMap((c) => c.capabilities)),
   ].toSorted();
-  const inputs = new Map<string, string>([
-    ["base-policy", hash(options.effectivePolicy)],
-  ]);
+  const inputs = new Map<string, string>([["base-policy", basePolicyHash]]);
+  if (options.repositoryGlossary)
+    inputs.set("repository-config", hash(options.repositoryGlossary));
   if (options.repositoryPolicy)
     inputs.set("repository-policy", hash(options.repositoryPolicy));
   if (options.exceptions)
@@ -145,6 +147,7 @@ async function run(
     files,
     lock,
     repository,
+    repositoryGlossary,
     repositoryPolicy,
     runId,
     scope,
@@ -153,6 +156,7 @@ async function run(
     !valid.policy(effectivePolicy) ||
     (lock !== null && !valid.lock(lock)) ||
     !Array.isArray(files) ||
+    (repositoryGlossary !== undefined && !valid.glossary(repositoryGlossary)) ||
     (repositoryPolicy !== undefined && !valid.repository(repositoryPolicy)) ||
     (exceptions !== undefined && !valid.exceptions(exceptions)) ||
     (baseline !== undefined && !valid.baseline(baseline))
@@ -242,7 +246,7 @@ async function run(
     result.completionState = "compatibility-failure";
   else if (!lock)
     result.completionState =
-      effectivePolicyHash === basePolicyHash && !baseline
+      effectivePolicyHash === basePolicyHash && !baseline && !repositoryGlossary
         ? "unlocked"
         : "integrity-failure";
   else if (compatible(options, result, lock)) {

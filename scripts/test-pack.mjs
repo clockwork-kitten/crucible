@@ -189,15 +189,31 @@ const integrated = await checkCode(JSON.parse(payload));
 deepStrictEqual(integrated, {...standalone, runId: "integrated"});
 deepStrictEqual(standalone.findings.map(f => [f.ruleId, f.disposition]), manifest.implementedRuleIds.map(id => [id, "not-enforced"]));
 if (standalone.classification !== "pass" || existsSync("executed")) throw new Error("Packed locked check failed");
+const repositoryGlossary = [{term: "widget", definition: "Repository widget"}];
+const normalized = structuredClone(effectivePolicy);
+normalized.studioGlossary.push(...repositoryGlossary);
+const glossaryLock = structuredClone(lock);
+glossaryLock.effectivePolicyInputs.unshift({
+  kind: "repository-config", inputId: "glossary.json",
+  contentHash: "4ec9e08d031cb53660a89682676edc49512c37798f4939ff07054f654b93630b"
+});
+glossaryLock.effectivePolicyHash = "48e560666f324e5e25fa733c737c390ca010a5d818599d54255ad01e6f30ecda";
+for (const operation of [checkCode, fixCode]) {
+  const result = await operation({...context, lock: glossaryLock, effectivePolicy: normalized, repositoryGlossary});
+  deepStrictEqual(result.findings, standalone.findings);
+  if (result.classification !== "pass" || result.effectivePolicyHash !== glossaryLock.effectivePolicyHash) throw new Error("Packed glossary check failed");
+}
 const promoted = structuredClone(effectivePolicy);
 for (const rule of promoted.rules) {
   if (rule.owner === "crucible") Object.assign(rule, {lifecycle: "error", defaultSeverity: "error"});
 }
 const rehashed = structuredClone(lock);
 rehashed.effectivePolicyHash = "daf206e0633ba3a4cf9921f75793ca291c3ba0b1b6c295f85710f7838ec7bf14";
-rehashed.effectivePolicyInputs[0].contentHash = rehashed.effectivePolicyHash;
 const rejected = await fixCode({...context, lock: rehashed, effectivePolicy: promoted});
 if (rejected.completionState !== "integrity-failure" || rejected.counts.failing !== 12) throw new Error("Packed engine accepted synthetic promotions");
+rehashed.effectivePolicyInputs[0].contentHash = rehashed.effectivePolicyHash;
+const redirected = await checkCode({...context, lock: rehashed, effectivePolicy: promoted});
+if (redirected.completionState !== "compatibility-failure") throw new Error("Packed engine accepted a redirected base");
 const { runCoverage } = await import("@clockwork-kitten/crucible/executing");
 const coverage = await runCoverage({root: ".", files: ["sample.mjs"], allowExecution: true, minimumLines: 100});
 if (coverage.status !== "pass") throw new Error("Packed coverage failed");
