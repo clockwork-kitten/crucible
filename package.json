@@ -15,6 +15,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./executing": {
+      "types": "./dist/executing.d.ts",
+      "import": "./dist/executing.js"
     }
   },
   "files": [
@@ -50,6 +54,14 @@
     "globals": "^16.5.0",
     "typescript-eslint": "^8.76.0",
     "vitest": "^4.0.0"
+  },
+  "knip": {
+    "entry": [
+      "src/index.ts",
+      "src/static/index.ts",
+      "src/executing.ts",
+      "src/test-reporter.ts"
+    ]
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

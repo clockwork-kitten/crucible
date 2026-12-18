@@ -22,6 +22,29 @@ Revision 2 also checks literal `import("…")` and `typeof import("…")` type d
 | `config.key.code`, `default.config.default.*`, `config.loader.typescript-default-export`, `command.check` | Explicit invocation selects the code track; all tools default on, with data-only opt-outs. No docs-only discovery, executable loader, CLI exit mapping, or fixes. The order below is a deterministic replacement, not a verified legacy subprocess order.                                                                                                                         |
 | Architecture and comments (no matching static ID in this Crux release)                                    | Explicit forbidden package/path prefixes match literal imports, re-exports, dynamic imports and require calls. Relative edges normalize against the importer. No alias or computed-target resolution. Exact case-sensitive substrings in parsed comments including JSDoc produce one diagnostic per matching comment. No Markdown link validation or invented policy IDs.         |
 
+## P02 comparison inputs
+
+Verify the published artifact digest before reading its JSON. Check the legacy revision and exact ten-file set against the denominator. Preserve array order, record each golden's P01 citations, and report missing evidence separately from matches and intentional differences. Do not run legacy code or load executable configuration.
+
+For the Crucible side, run `bun run build` followed by:
+
+```sh
+node --input-type=module -e 'import {generateConfig} from "./dist/static/config.js"; console.log(JSON.stringify(generateConfig(), null, 2))'
+```
+
+| P02 surface                     | Crucible observation to compare                                                                 |
+| ------------------------------- | ----------------------------------------------------------------------------------------------- |
+| ESLint base                     | `eslint` rules and parser identity; published rule vectors                                      |
+| ESLint Astro                    | `unsupported-astro` in the unsupported-overlay fixture                                          |
+| Prettier base                   | `prettier` defaults and explicit parser selection                                               |
+| Prettier Astro                  | `unsupported-format` in the unsupported-overlay fixture                                         |
+| TypeScript                      | `typescript` options and snapshot-only resolution                                               |
+| Knip                            | `knip` entry/project patterns, projected manifest and report categories                         |
+| Configuration resolution        | Explicit options, default enablement, opt-outs and packed config canaries                       |
+| Ordering                        | `order` and normalized mixed snapshot; distinguish reporting order from invocation order        |
+| Exits                           | Diagnostics versus rejected analysis; no CLI exit contract at this boundary                     |
+| Static/executing classification | Static canaries checked before importing the separate opt-in executing adapter in the pack test |
+
 ## Normalized mixed snapshot
 
 Order is tool, ordinal path, one-based line and column, then code. Reversing files must yield the same records. No tool prose, source snippets, or absolute paths are part of these records.

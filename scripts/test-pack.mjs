@@ -19,12 +19,16 @@ try {
   const expected = [
     "LICENSE",
     "README.md",
+    "dist/executing.d.ts",
+    "dist/executing.js",
     "dist/index.d.ts",
     "dist/index.js",
     ...["config", "index", "knip", "typescript"].flatMap((module) => [
       `dist/static/${module}.d.ts`,
       `dist/static/${module}.js`,
     ]),
+    "dist/test-reporter.d.ts",
+    "dist/test-reporter.js",
     "package.json",
   ];
   if (JSON.stringify(files) !== JSON.stringify(expected)) {
@@ -71,7 +75,7 @@ try {
     }
   }
   const installed = join(directory, "node_modules/@clockwork-kitten/crucible");
-  for (const file of files.filter((file) => file.startsWith("dist/"))) {
+  for (const file of files.filter((name) => name.startsWith("dist/"))) {
     if (
       /@clockwork-kitten\/(?:conform|standards)/.test(
         readFileSync(join(installed, file), "utf8"),
@@ -100,6 +104,10 @@ try {
     'import { writeFileSync } from "node:fs";\nwriteFileSync(new URL("./executed", import.meta.url), "unexpected");\n',
   );
   writeFileSync(
+    join(directory, "sample.mjs"),
+    'import test from "node:test"; test("sample", () => {});',
+  );
+  writeFileSync(
     join(directory, "consumer.mjs"),
     String.raw`
 import { checkCode, fixCode, getManifest } from "@clockwork-kitten/crucible";
@@ -111,6 +119,9 @@ const diagnostics = await runStatic([
 if (existsSync("executed") || diagnostics.length !== 1 || diagnostics[0].code !== "crux/code/no-var") {
   throw new Error("Unexpected packed static diagnostics");
 }
+const { runCoverage } = await import("@clockwork-kitten/crucible/executing");
+const coverage = await runCoverage({root: ".", files: ["sample.mjs"], allowExecution: true, minimumLines: 100});
+if (coverage.status !== "pass") throw new Error("Packed coverage failed");
 const manifest = getManifest();
 if (
   manifest.engine !== "crucible" ||
@@ -139,6 +150,9 @@ for (const operation of [checkCode, fixCode]) {
     join(directory, "consumer.mts"),
     `
 import { checkCode, fixCode, getManifest, type CodeOptions } from "@clockwork-kitten/crucible";
+import { runTests } from "@clockwork-kitten/crucible/executing";
+// @ts-expect-error execution requires opt-in
+void runTests({root: ".", files: ["sample.mjs"]});
 import type { Policy, PolicyLock } from "@clockwork-kitten/crux/types";
 declare const lock: PolicyLock;
 declare const effectivePolicy: Policy;
