@@ -8,13 +8,12 @@ import type {
   RepositoryPolicy,
 } from "@clockwork-kitten/crux/types";
 
-import published from "@clockwork-kitten/crux/policy/existing-behavior" with { type: "json" };
 import catalog from "@clockwork-kitten/crux/vectors/crucible" with { type: "json" };
 
 import type { StaticFile } from "./static/config.js";
 
 import metadata from "../package.json" with { type: "json" };
-import { hash, valid } from "./contracts.js";
+import { basePolicyHash, hash, valid } from "./contracts.js";
 import { evaluate } from "./result.js";
 import { implementedRuleIds } from "./static/config.js";
 
@@ -243,7 +242,7 @@ async function run(
     result.completionState = "compatibility-failure";
   else if (!lock)
     result.completionState =
-      effectivePolicyHash === hash(published) && !baseline
+      effectivePolicyHash === basePolicyHash && !baseline
         ? "unlocked"
         : "integrity-failure";
   else if (compatible(options, result, lock)) {

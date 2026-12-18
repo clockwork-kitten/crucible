@@ -2,7 +2,7 @@ import type { EngineResult, PolicyLock } from "@clockwork-kitten/crux/types";
 
 import published from "@clockwork-kitten/crux/policy/existing-behavior" with { type: "json" };
 import catalog from "@clockwork-kitten/crux/vectors/crucible" with { type: "json" };
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CodeOptions } from "./index.js";
 
@@ -24,14 +24,32 @@ const ruleId = "crux/code/no-var";
 const revision = "5e1b523b34c58d744c93db3654e9eff6eeccd5ce";
 type Locked = CodeOptions & { lock: PolicyLock };
 
+// Simulate a future published digest only in the owner-vector and enforcement fixtures.
+const testPeer = vi.hoisted((): { digest?: string } => ({}));
+vi.mock(import("./contracts.js"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    get basePolicyHash() {
+      return testPeer.digest ?? actual.basePolicyHash;
+    },
+  };
+});
+afterEach(() => {
+  delete testPeer.digest;
+});
+
 function fixture(promote = true): Locked {
   const data: unknown = structuredClone(published);
   if (!valid.policy(data)) throw new Error("Invalid published policy");
-  if (promote)
+  if (promote) {
     for (const rule of data.rules) {
       if (rule.owner === "crucible")
         Object.assign(rule, { defaultSeverity: "error", lifecycle: "error" });
     }
+    testPeer.digest =
+      "daf206e0633ba3a4cf9921f75793ca291c3ba0b1b6c295f85710f7838ec7bf14";
+  } else delete testPeer.digest;
   const manifest = getManifest();
   const component = {
     capabilities: [],
@@ -125,6 +143,53 @@ function verifyVector(
 }
 
 describe("engine contract fixture v1", () => {
+  it.each([
+    "delete",
+    "owner",
+    "aspect",
+    "fileClass",
+    "checkKind",
+    "domains",
+    "vectors",
+    "promotion",
+  ])("rejects rehashed base edits: %s", async (edit) => {
+    const options = fixture(false);
+    const rules = options.effectivePolicy.rules;
+    const rule = rules.find((item) => item.ruleId === ruleId);
+    if (!rule) throw new Error("Missing fixture rule");
+    if (edit === "delete") rules.splice(rules.indexOf(rule), 1);
+    if (edit === "owner") rule.owner = "canon";
+    if (edit === "aspect") rule.aspect = "other";
+    if (edit === "fileClass") rule.fileClass = "test";
+    if (edit === "checkKind") rule.checkKind = "executing";
+    if (edit === "domains") rule.domains[0] = "source.other";
+    if (edit === "vectors") rule.vectors.pop();
+    if (edit === "promotion")
+      Object.assign(rule, { defaultSeverity: "error", lifecycle: "error" });
+    options.lock.effectivePolicyHash =
+      options.lock.effectivePolicyInputs[0].contentHash = hash(
+        options.effectivePolicy,
+      );
+    for (const operation of [checkCode, fixCode])
+      expect(await operation(options)).toMatchObject({
+        classification: "fail",
+        completionState: "integrity-failure",
+        counts: { failing: 1 },
+        findings: [{ disposition: "active", kind: "integrity", ruleId }],
+      });
+  });
+  it.each(["typescript-packag", "workspace-monorepo"])(
+    "rejects unsupported shape %s before dispatch",
+    async (shape) => {
+      const options = fixture(false);
+      options.lock.repository.declaredShape = shape;
+      for (const operation of [checkCode, fixCode])
+        expect(await operation(options)).toMatchObject({
+          classification: "fail",
+          completionState: "unsupported",
+        });
+    },
+  );
   it("covers every owned ID without promoting or writing proposed rules", async () => {
     const options = fixture(false);
     const manifest = getManifest();
@@ -164,6 +229,20 @@ describe("engine contract fixture v1", () => {
       options.files = [{ ...vector.fixture, fileClass: "source" }];
       const result = await checkCode(options);
       verifyVector(vector, result);
+      if (vector.expectedOutcome === "fail") {
+        expect(result.classification).toBe("fail");
+        expect(result.counts.failing).toBeGreaterThan(0);
+        expect(result.counts.failing).toBe(result.counts.error);
+        expect(result.findings).toContainEqual(
+          expect.objectContaining({
+            disposition: "active",
+            effectiveSeverity: "error",
+            kind: "policy",
+            ruleId: vector.ruleIds[0],
+            state: "active",
+          }),
+        );
+      }
       expect(() =>
         verifyVector(
           {
@@ -295,6 +374,16 @@ describe("engine contract fixture v1", () => {
     });
     expect(await checkCode(options)).toMatchObject({
       completionState: "integrity-failure",
+      counts: { error: 1, failing: 1, total: 1 },
+      findings: [
+        {
+          disposition: "active",
+          kind: "integrity",
+          location: { path: "exceptions.json" },
+          ruleId: "crux/code/unknown",
+          state: "unknown",
+        },
+      ],
     });
   });
   it("reports disabled overrides instead of silently passing", async () => {
@@ -328,14 +417,144 @@ describe("engine contract fixture v1", () => {
       findings: [{ disposition: "disabled-by-override" }],
     });
   });
+  it.each(["unknown", "removed", "valid"])(
+    "validates %s references without suppressing integrity",
+    async (state) => {
+      const options = fixture(false);
+      const id = state === "unknown" ? "crux/code/unknown" : ruleId;
+      const rule = options.effectivePolicy.rules.find(
+        (item) => item.ruleId === ruleId,
+      );
+      if (!rule) throw new Error("Missing fixture rule");
+      if (state === "removed")
+        Object.assign(rule, {
+          deprecated: rule.introduced,
+          lifecycle: "removed",
+          removed: rule.introduced,
+        });
+      const exceptions: NonNullable<CodeOptions["exceptions"]> = {
+        entries: [
+          {
+            createdBy: "team",
+            createdOn: "2026-01-01",
+            exceptionId: "debt",
+            owner: "team",
+            rationale: "private details",
+            reference: "https://example.org/review",
+            ruleId: id,
+            ruleOwner: "crucible",
+            scope: { kind: "repository" },
+          },
+        ],
+        ledgerId: "sample",
+        schemaVersion,
+      };
+      const repositoryPolicy: NonNullable<CodeOptions["repositoryPolicy"]> = {
+        profileId: "static",
+        repositoryShape: "typescript-package",
+        schemaVersion,
+        severityOverrides: [
+          {
+            owner: "crucible",
+            rationale: "private details",
+            reference: "https://example.org/review",
+            ruleId: id,
+            severity: "disabled",
+          },
+        ],
+      };
+      if (state === "valid") repositoryPolicy.severityOverrides = [];
+      options.exceptions = exceptions;
+      options.repositoryPolicy = repositoryPolicy;
+      options.lock.effectivePolicyInputs = [
+        {
+          contentHash: hash(exceptions),
+          inputId: "exceptions.json",
+          kind: "exception-ledger",
+        },
+        {
+          contentHash: hash(options.effectivePolicy),
+          inputId: "policy.json",
+          kind: "base-policy",
+        },
+        {
+          contentHash: hash(repositoryPolicy),
+          inputId: "repository.json",
+          kind: "repository-policy",
+        },
+      ];
+      options.lock.effectivePolicyHash = hash({
+        effectivePolicy: options.effectivePolicy,
+        exceptions,
+        repositoryPolicy,
+      });
+      if (state === "valid") {
+        expect(await checkCode(options)).toMatchObject({
+          classification: "pass",
+          completionState: "complete",
+          counts: { failing: 0, info: 12 },
+        });
+        return;
+      }
+      options.baseline = {
+        baselineId: "sample",
+        bundleId: options.lock.bundleId,
+        effectivePolicyHash: options.lock.effectivePolicyHash,
+        entries: [
+          {
+            findingState: "active",
+            record: {
+              algorithm: "sha256",
+              count: 1,
+              fingerprint: hash("fixture"),
+              fingerprintVersion: schemaVersion,
+              path,
+              ruleId: id,
+              schemaVersion,
+              structuralSummary: "private details",
+            },
+          },
+        ],
+        fingerprintVersion: schemaVersion,
+        migrations: [],
+        repositoryRevision: revision,
+        schemaVersion,
+      };
+      for (const operation of [checkCode, fixCode]) {
+        const result = await operation(options);
+        expect(result).toMatchObject({
+          classification: "fail",
+          completionState: "integrity-failure",
+          counts: { error: 3, failing: 3, reviewRequired: 0, total: 3 },
+        });
+        expect(result.findings.map((item) => item.location.path)).toEqual([
+          "baseline.json",
+          "exceptions.json",
+          "repository-policy.json",
+        ]);
+        for (const item of result.findings) {
+          expect(item).toMatchObject({
+            disposition: "active",
+            effectiveSeverity: "error",
+            evidence: { identity: `${state}-rule` },
+            kind: "integrity",
+            ruleId: id,
+          });
+          expect(item.matchedRecord).toBeUndefined();
+        }
+        expect(JSON.stringify(result)).not.toContain("private details");
+      }
+    },
+  );
   it.each(["unknown", "unimplemented"])(
     "fails %s applicable rules",
     async (state) => {
-      const options = fixture();
+      const options = fixture(false);
       const rule = options.effectivePolicy.rules.find(
         (r) => r.ruleId === ruleId,
       );
       if (!rule) throw new Error("Missing fixture rule");
+      Object.assign(rule, { defaultSeverity: "error", lifecycle: "error" });
       if (state === "unknown") rule.ruleId = "crux/code/unknown";
       else rule.implementation.capabilities.push("missing");
       options.lock.effectivePolicyHash =
@@ -349,7 +568,7 @@ describe("engine contract fixture v1", () => {
     },
   );
   it("rejects unauthorized writers", async () => {
-    const options = fixture();
+    const options = fixture(false);
     options.lock.repository.profile = "full";
     const rule = options.effectivePolicy.rules.find(
       (item) => item.ruleId === ruleId,
@@ -388,7 +607,7 @@ describe("engine contract fixture v1", () => {
     });
   });
   it("never treats an unknown suppression form as permission to suppress", async () => {
-    const options = fixture();
+    const options = fixture(false);
     const rule = options.effectivePolicy.rules.find(
       (item) => item.ruleId === ruleId,
     );

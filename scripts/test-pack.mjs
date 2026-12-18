@@ -171,7 +171,7 @@ function component(componentId, role) {
     package: {name: "@clockwork-kitten/" + componentId, version: manifest.package.version, integrity: context.engineIntegrity, registryUrl}
   };
 }
-const effectivePolicyHash = "daf206e0633ba3a4cf9921f75793ca291c3ba0b1b6c295f85710f7838ec7bf14";
+const effectivePolicyHash = "e6de75811d2ab5ddf97715de722ac6445fb73197e6a7de3e43e1a56766d1b220";
 const lock = {
   schemaVersion: "1.0.0", bundleId: "crucible-fixture-v1", policyPackage, environment,
   components: {
@@ -183,16 +183,21 @@ const lock = {
   effectivePolicyHash, effectivePolicyInputs: [{inputId: "policy.json", kind: "base-policy", contentHash: effectivePolicyHash}],
   repository: {profile: "static", declaredShape: "typescript-package"}
 };
-const fixture = structuredClone(effectivePolicy);
-for (const rule of fixture.rules) {
-  if (rule.owner === "crucible") Object.assign(rule, {lifecycle: "error", defaultSeverity: "error"});
-}
-const standalone = await checkCode({...context, lock, effectivePolicy: fixture});
-const payload = JSON.stringify({...context, lock, effectivePolicy: fixture, runId: "integrated"});
+const standalone = await checkCode({...context, lock, effectivePolicy});
+const payload = JSON.stringify({...context, lock, effectivePolicy, runId: "integrated"});
 const integrated = await checkCode(JSON.parse(payload));
 deepStrictEqual(integrated, {...standalone, runId: "integrated"});
-deepStrictEqual(standalone.findings.map(f => [f.ruleId, f.disposition]), [["crux/code/no-var", "active"]]);
-if (standalone.classification !== "fail" || existsSync("executed")) throw new Error("Packed locked check failed");
+deepStrictEqual(standalone.findings.map(f => [f.ruleId, f.disposition]), manifest.implementedRuleIds.map(id => [id, "not-enforced"]));
+if (standalone.classification !== "pass" || existsSync("executed")) throw new Error("Packed locked check failed");
+const promoted = structuredClone(effectivePolicy);
+for (const rule of promoted.rules) {
+  if (rule.owner === "crucible") Object.assign(rule, {lifecycle: "error", defaultSeverity: "error"});
+}
+const rehashed = structuredClone(lock);
+rehashed.effectivePolicyHash = "daf206e0633ba3a4cf9921f75793ca291c3ba0b1b6c295f85710f7838ec7bf14";
+rehashed.effectivePolicyInputs[0].contentHash = rehashed.effectivePolicyHash;
+const rejected = await fixCode({...context, lock: rehashed, effectivePolicy: promoted});
+if (rejected.completionState !== "integrity-failure" || rejected.counts.failing !== 12) throw new Error("Packed engine accepted synthetic promotions");
 const { runCoverage } = await import("@clockwork-kitten/crucible/executing");
 const coverage = await runCoverage({root: ".", files: ["sample.mjs"], allowExecution: true, minimumLines: 100});
 if (coverage.status !== "pass") throw new Error("Packed coverage failed");

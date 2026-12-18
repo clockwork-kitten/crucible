@@ -24,6 +24,10 @@ import { fullFormats } from "ajv-formats/dist/formats.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { createHash } from "node:crypto";
 
+// Canonical existing-behavior JSON from the pinned Crux alpha.3 tarball.
+export const basePolicyHash: string =
+  "e6de75811d2ab5ddf97715de722ac6445fb73197e6a7de3e43e1a56766d1b220";
+
 const ajv = new Ajv2020({
   formats: fullFormats,
   schemas: [bundle, fingerprint, profile, rule, suppression],

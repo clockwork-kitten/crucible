@@ -10,13 +10,15 @@ import nodePath from "node:path";
 import type { CodeOptions } from "./index.js";
 import type { Diagnostic } from "./static/config.js";
 
-import { hash } from "./contracts.js";
+import { basePolicyHash, hash } from "./contracts.js";
 import { implementedRuleIds } from "./static/config.js";
 import { runStatic, snapshot } from "./static/index.js";
 
 type Finding = EngineResult["findings"][number];
 type Rule = Policy["rules"][number];
 const fingerprintVersion = "1.0.0";
+const integrityRemediation =
+  "Resolve the rule against the locked engine manifest.";
 const severityRank = { error: 0, info: 2, warning: 1 };
 const { matchesGlob } = nodePath;
 
@@ -26,19 +28,26 @@ export async function evaluate(
   result: EngineResult,
 ): Promise<void> {
   const { effectivePolicy: policy, scope } = options;
-  if (lock.repository.declaredShape === "workspace-monorepo") {
+  if (lock.repository.declaredShape !== "typescript-package") {
     result.completionState = "unsupported";
     return;
   }
   const profile = policy.profiles.find((p) => p.profileId === result.profile);
+  checkReferences(options, result);
+  const baseMismatch = hash(policy) !== basePolicyHash;
+  if (result.findings.length === 0 && baseMismatch)
+    reportBaseMismatch(policy, result);
   if (
+    baseMismatch ||
+    result.findings.length > 0 ||
     !profile ||
     !profile.allowedCheckKinds.includes("static") ||
     new Set(policy.profiles.map((p) => p.profileId)).size !==
       policy.profiles.length ||
-    !validReferences(options, lock)
+    !validMetadata(options, lock)
   ) {
     result.completionState = "integrity-failure";
+    finish(result);
     return;
   }
   const files = snapshot(options.files);
@@ -177,6 +186,44 @@ export async function evaluate(
   finish(result);
 }
 
+function checkReferences(options: CodeOptions, result: EngineResult): void {
+  const { baseline, effectivePolicy, exceptions, repositoryPolicy } = options;
+  const rules = new Map(
+    effectivePolicy.rules.map((rule) => [rule.ruleId, rule]),
+  );
+  const occurrences = new Map<string, number>();
+  function check(id: string, path: string, owner?: string) {
+    const rule = rules.get(id);
+    let reason: string;
+    if (!rule || !published.rules.some((item) => item.ruleId === id))
+      reason = "unknown-rule";
+    else if (rule.lifecycle === "removed") reason = "removed-rule";
+    else if (owner && owner !== rule.owner) reason = "wrong-owner";
+    else if (!owner && rule.lifecycle === "proposed")
+      reason = "proposed-baseline";
+    else return;
+    const key = `${path}:${id}:${reason}`;
+    const ordinal = (occurrences.get(key) ?? 0) + 1;
+    occurrences.set(key, ordinal);
+    result.findings.push(
+      integrityFinding(
+        id,
+        rule?.lifecycle ?? "proposed",
+        path,
+        reason,
+        reason === "unknown-rule" ? "unknown" : "integrity-failure",
+        ordinal,
+      ),
+    );
+  }
+  for (const entry of exceptions?.entries ?? [])
+    check(entry.ruleId, "exceptions.json", entry.ruleOwner);
+  for (const entry of repositoryPolicy?.severityOverrides ?? [])
+    check(entry.ruleId, "repository-policy.json", entry.owner);
+  for (const { record } of baseline?.entries ?? [])
+    check(record.ruleId, "baseline.json");
+}
+
 function compare(a: string, b: string): number {
   return a < b ? -1 : Number(a > b);
 }
@@ -210,21 +257,22 @@ function disposition(item: Finding, first: string, options: CodeOptions): void {
 }
 
 function finding(
-  rule: Rule,
+  rule: Pick<Rule, "aspect" | "lifecycle" | "remediation" | "ruleId">,
   state: Finding["state"],
   severity: Finding["effectiveSeverity"],
   diagnostic?: Diagnostic,
   ordinal = 1,
+  input = "policy.json",
 ): Finding {
-  const path = diagnostic?.path ?? "policy.json";
+  const path = diagnostic?.path ?? input;
   const structuralAnchor = diagnostic?.anchor ?? rule.aspect;
   const ruleId = rule.ruleId;
-  const identity = diagnostic?.code ?? state;
-  const summary = `${ruleId}: ${state}`;
   const integrity =
     state === "unknown" ||
     state === "unimplemented" ||
     state === "integrity-failure";
+  const identity = integrity ? structuralAnchor : (diagnostic?.code ?? state);
+  const summary = `${ruleId}: ${integrity ? identity : state}`;
   let status: Finding["disposition"] = "active";
   if (state === "proposed" || state === "removed") status = "not-enforced";
   if (state === "disabled-by-override") status = state;
@@ -259,9 +307,7 @@ function finding(
       ...(diagnostic && { column: diagnostic.column, line: diagnostic.line }),
     },
     owner: "crucible",
-    remediation: integrity
-      ? "Resolve the rule against the locked engine manifest."
-      : rule.remediation,
+    remediation: integrity ? integrityRemediation : rule.remediation,
     ruleId,
     state,
   };
@@ -297,6 +343,29 @@ function finish(result: EngineResult): void {
       : "pass";
 }
 
+function integrityFinding(
+  ruleId: string,
+  lifecycle: Rule["lifecycle"],
+  path: string,
+  reason: string,
+  state: "integrity-failure" | "unimplemented" | "unknown",
+  ordinal = 1,
+): Finding {
+  return finding(
+    {
+      aspect: reason,
+      lifecycle,
+      remediation: integrityRemediation,
+      ruleId,
+    },
+    state,
+    "error",
+    undefined,
+    ordinal,
+    path,
+  );
+}
+
 function matches(
   path: string,
   selectors: Policy["fileClassRules"][number] | Rule["selectors"],
@@ -307,32 +376,53 @@ function matches(
   );
 }
 
-function validReferences(options: CodeOptions, lock: PolicyLock): boolean {
-  const { baseline, effectivePolicy, exceptions, repositoryPolicy } = options;
-  const rules = new Map(
-    effectivePolicy.rules.map((rule) => [rule.ruleId, rule]),
+function reportBaseMismatch(policy: Policy, result: EngineResult): void {
+  const owned = policy.rules.filter((rule) => rule.owner === "crucible");
+  const unknown = owned.find(
+    (rule) => !implementedRuleIds.includes(rule.ruleId),
   );
-  function known(id: string, owner?: string) {
-    const rule = rules.get(id);
-    return (
-      rule &&
-      rule.lifecycle !== "removed" &&
-      (!owner || rule.owner === owner) &&
-      (rule.owner !== "crucible" || implementedRuleIds.includes(id))
+  if (unknown) {
+    result.findings.push(
+      integrityFinding(
+        unknown.ruleId,
+        unknown.lifecycle,
+        "policy.json",
+        "unknown-rule",
+        "unknown",
+      ),
     );
+    return;
   }
+  for (const original of published.rules) {
+    if (original.owner !== "crucible") continue;
+    const rule = owned.find((item) => item.ruleId === original.ruleId);
+    if (!rule || hash(rule) !== hash(original)) {
+      result.findings.push(
+        integrityFinding(
+          original.ruleId,
+          rule?.lifecycle ?? "proposed",
+          "policy.json",
+          "base-policy-mismatch",
+          "unimplemented",
+        ),
+      );
+    }
+  }
+}
+
+function validMetadata(options: CodeOptions, lock: PolicyLock): boolean {
+  const { baseline, effectivePolicy, exceptions, repositoryPolicy } = options;
   const overrides = repositoryPolicy?.severityOverrides ?? [];
   const entries = exceptions?.entries ?? [];
   return (
-    rules.size === effectivePolicy.rules.length &&
+    new Set(effectivePolicy.rules.map((rule) => rule.ruleId)).size ===
+      effectivePolicy.rules.length &&
     (!repositoryPolicy ||
       (repositoryPolicy.profileId === lock.repository.profile &&
         repositoryPolicy.repositoryShape === lock.repository.declaredShape)) &&
     new Set(overrides.map((o) => o.ruleId)).size === overrides.length &&
-    overrides.every((o) => known(o.ruleId, o.owner)) &&
     new Set(entries.map((entry) => entry.exceptionId)).size ===
       entries.length &&
-    entries.every((entry) => known(entry.ruleId, entry.ruleOwner)) &&
     (!baseline ||
       (baseline.bundleId === lock.bundleId &&
         baseline.effectivePolicyHash === lock.effectivePolicyHash &&
@@ -341,10 +431,7 @@ function validReferences(options: CodeOptions, lock: PolicyLock): boolean {
         new Set(baseline.entries.map((entry) => entry.record.fingerprint))
           .size === baseline.entries.length &&
         baseline.entries.every(
-          ({ record }) =>
-            record.fingerprintVersion === fingerprintVersion &&
-            known(record.ruleId) &&
-            rules.get(record.ruleId)?.lifecycle !== "proposed",
+          ({ record }) => record.fingerprintVersion === fingerprintVersion,
         )))
   );
 }
