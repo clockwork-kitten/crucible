@@ -1,12 +1,22 @@
 # Crucible
 
-Crucible is the independent source, test, architecture, and tooling conformance engine for Clockwork Kitten. The root API is a **non-enforcing skeleton**. `getManifest` reports the package identity and schema compatibility while declaring zero rules, vectors, capabilities, and fixer write scopes. `checkCode` and `fixCode` reject explicitly rather than returning a passing result. The internal static adapters and separate executing adapters produce diagnostics and observations, not compliance verdicts.
+Crucible is the independent source, test, architecture, and tooling conformance engine for Clockwork Kitten. `getManifest()` declares 12 static source rules, 25 vectors and the `typescript-analysis` capability. **Implementation is not promotion:** the published Crux policy marks all 12 rules `proposed`. Crucible reports them as `not-enforced` without evaluating them.
 
 ## API and boundaries
 
-The ESM API accepts a `CodeOptions` object containing an explicit Crux `PolicyLock` and effective `Policy`. Callers supply both from the one Crux instance resolved for their repository; Crucible does not discover policy or import Conform. The skeleton does not yet validate the inputs, the lock, their integrity, or their relationship. Those checks and the engine implementation are future work.
+`checkCode(options)` and `fixCode(options)` return a validated Crux `EngineResult`. Both use the same `CodeOptions` in standalone and integrated calls. Supply parsed `lock`, `effectivePolicy`, classified `files` (`path`, `fileClass`, `content`), `runId`, `repository` (revision and baseRevision for changes), observed `environment`, `scope` and the installed Crucible tarball's `engineIntegrity` (npm SHA-512 SRI). Use NFC repository-relative POSIX paths and list literal paths in change/path scopes. The caller supplies a complete snapshot for that scope. There is no disk discovery, Conform import or second policy resolver.
+
+Crucible validates Crux schemas, package identity, registry, peer SRI, engine SRI and manifest, schema versions, capability union, observed runtime, profile and policy inputs. The installer/orchestrator remains responsible for graph uniqueness, provenance and full bundle reconciliation. Malformed invocations reject. Mismatches, unsupported environments, incomplete analysis and unknown or unimplemented applicable rules are non-passing. For standalone diagnostics explicitly pass `lock: null` with the published `existing-behavior` policy; the static CI profile returns `unlocked` / `fail`, never a verified pass.
+
+Hashes are lowercase SHA-256 of RFC 8785 JSON. The manifest omits `manifestHash` from its own hash and reserves a null package integrity slot. This version accepts a `base-policy` input for the normalized policy and optional `repository-policy` and `exception-ledger` records, one per supplied artifact, sorted by `inputId`, each with its own content hash. The effective hash covers the policy directly, or `{ effectivePolicy, repositoryPolicy, exceptions }` omitting absent optional keys when either is supplied. `baseline` is separate and must match the bundle, policy hash and fingerprint version `1.0.0`; migrations are unsupported.
+
+For applicable rules, repository overrides set severity or mark a disabled rule for review. Scoped exceptions take precedence over count baselines. Baseline records use the first occurrence fingerprint and cover only their declared count. Fingerprints include a digest of syntax tokens, not source text, coordinates or parser prose. `fixCode` reports remaining findings with command `fix`: even under `full`, no published rule authorizes writes, so the manifest declares **no writable classes**. Unsupported fixer claims fail closed. Neither root operation runs adopter tests or executable configuration.
 
 Crux is a peer dependency, currently pinned to the published `@clockwork-kitten/crux@0.1.0-alpha.3`. No compatibility with other Crux versions or integrated bundles is claimed. This package provides no legacy aliases or migrations.
+
+### Engine evidence
+
+Run `bun run vitest run src/index.test.ts` after installation. `crucible-fixture-v1` is a synthetic caller fixture, not a released bundle. It uses Crucible `0.1.0-alpha.0`, repository revision `5e1b523b34c58d744c93db3654e9eff6eeccd5ce` and Crux vector revision `3f7035d1c9b11cef83e30d450e463ee84106d525`. Published policy yields 12 informational dispositions and zero failures. A test-only copy sets the 12 rules to error to exercise every vector and reject each inverted expectation. Direct and serialized integrated inputs in opposite file orders yield identical partials except run ID: `src/a.ts` strict-equality and `src/index.ts` no-var, both active, two errors, `fail`. These tests do not load another engine or alter the reviewed static ledger.
 
 ## Static adapter boundary
 

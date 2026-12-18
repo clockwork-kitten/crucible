@@ -19,10 +19,14 @@ try {
   const expected = [
     "LICENSE",
     "README.md",
+    "dist/contracts.d.ts",
+    "dist/contracts.js",
     "dist/executing.d.ts",
     "dist/executing.js",
     "dist/index.d.ts",
     "dist/index.js",
+    "dist/result.d.ts",
+    "dist/result.js",
     ...["config", "index", "knip", "typescript"].flatMap((module) => [
       `dist/static/${module}.d.ts`,
       `dist/static/${module}.js`,
@@ -42,6 +46,7 @@ try {
     "npm",
     [
       "install",
+      "--package-lock=true",
       "--ignore-scripts",
       "--no-audit",
       "--no-fund",
@@ -111,7 +116,14 @@ try {
     join(directory, "consumer.mjs"),
     String.raw`
 import { checkCode, fixCode, getManifest } from "@clockwork-kitten/crucible";
-import { existsSync } from "node:fs";
+import effectivePolicy from "@clockwork-kitten/crux/policy/existing-behavior" with {type:"json"};
+import { deepStrictEqual } from "node:assert";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+const peerPath = "@clockwork-kitten/crux/policy/existing-behavior";
+if (createRequire(import.meta.url).resolve(peerPath) !== createRequire(import.meta.resolve("@clockwork-kitten/crucible")).resolve(peerPath)) {
+  throw new Error("Consumer and Crucible resolved different Crux copies");
+}
 import { runStatic } from "./node_modules/@clockwork-kitten/crucible/dist/static/index.js";
 const diagnostics = await runStatic([
   { path: "src/index.ts", content: "var x = 1;\n", fileClass: "source" },
@@ -119,27 +131,71 @@ const diagnostics = await runStatic([
 if (existsSync("executed") || diagnostics.length !== 1 || diagnostics[0].code !== "crux/code/no-var") {
   throw new Error("Unexpected packed static diagnostics");
 }
-const { runCoverage } = await import("@clockwork-kitten/crucible/executing");
-const coverage = await runCoverage({root: ".", files: ["sample.mjs"], allowExecution: true, minimumLines: 100});
-if (coverage.status !== "pass") throw new Error("Packed coverage failed");
 const manifest = getManifest();
 if (
   manifest.engine !== "crucible" ||
   manifest.package.name !== "@clockwork-kitten/crucible" ||
   manifest.package.version !== "${manifest.version}" ||
-  manifest.commandClasses.length !== 0 ||
-  manifest.implementedRuleIds.length !== 0 ||
-  manifest.vectorCoverageIds.length !== 0 ||
-  manifest.capabilities.length !== 0 ||
+  !manifest.commandClasses.includes("static") ||
+  manifest.implementedRuleIds.length !== 12 ||
+  manifest.vectorCoverageIds.length !== 25 ||
+  !manifest.capabilities.includes("typescript-analysis") ||
   manifest.fixerFileClasses.length !== 0
 ) {
-  throw new Error("unexpected or enforcing engine manifest");
+  throw new Error("unexpected engine manifest");
 }
+const environment = {
+  nodeMajor: Number(process.versions.node.split(".")[0]),
+  operatingSystem: process.platform,
+  packageManagerLock: "package-lock.json",
+  verdictRuntime: "node"
+};
+const context = {
+  engineIntegrity: "${packed.integrity}", runId: "packed", environment,
+  files: [{ path: "src/index.ts", content: "var x = 1;", fileClass: "source" }],
+  scope: {kind: "repository", paths: []}, repository: {revision: "a".repeat(40)}
+};
 for (const operation of [checkCode, fixCode]) {
-  await operation({}).then(() => { throw new Error("unexpected success"); }, (error) => {
-    if (!/not implemented/.test(error.message)) throw error;
-  });
+  const result = await operation({...context, lock: null, effectivePolicy});
+  if(result.classification!=="fail" || result.completionState!=="unlocked" || existsSync("executed")) throw new Error("Packed unlocked check failed");
 }
+const registryUrl = "https://registry.npmjs.org/";
+const policyPackage = {
+  name: "@clockwork-kitten/crux", version: "${crux.version}", registryUrl,
+  integrity: JSON.parse(readFileSync("package-lock.json", "utf8")).packages["node_modules/@clockwork-kitten/crux"].integrity
+};
+function component(componentId, role) {
+  return {
+    componentId, role, verdictProducing: true, manifestHash: manifest.manifestHash,
+    capabilities: componentId === "crucible" ? manifest.capabilities : [],
+    package: {name: "@clockwork-kitten/" + componentId, version: manifest.package.version, integrity: context.engineIntegrity, registryUrl}
+  };
+}
+const effectivePolicyHash = "daf206e0633ba3a4cf9921f75793ca291c3ba0b1b6c295f85710f7838ec7bf14";
+const lock = {
+  schemaVersion: "1.0.0", bundleId: "crucible-fixture-v1", policyPackage, environment,
+  components: {
+    crux: {componentId: "crux", role: "policy", package: policyPackage, capabilities: [], verdictProducing: false, manifestHash: null},
+    canon: component("canon", "engine"), conform: component("conform", "orchestrator"),
+    crucible: component("crucible", "engine"), tools: []
+  },
+  capabilities: manifest.capabilities, schemaMajors: {lock: 1, policy: 1, result: 1},
+  effectivePolicyHash, effectivePolicyInputs: [{inputId: "policy.json", kind: "base-policy", contentHash: effectivePolicyHash}],
+  repository: {profile: "static", declaredShape: "typescript-package"}
+};
+const fixture = structuredClone(effectivePolicy);
+for (const rule of fixture.rules) {
+  if (rule.owner === "crucible") Object.assign(rule, {lifecycle: "error", defaultSeverity: "error"});
+}
+const standalone = await checkCode({...context, lock, effectivePolicy: fixture});
+const payload = JSON.stringify({...context, lock, effectivePolicy: fixture, runId: "integrated"});
+const integrated = await checkCode(JSON.parse(payload));
+deepStrictEqual(integrated, {...standalone, runId: "integrated"});
+deepStrictEqual(standalone.findings.map(f => [f.ruleId, f.disposition]), [["crux/code/no-var", "active"]]);
+if (standalone.classification !== "fail" || existsSync("executed")) throw new Error("Packed locked check failed");
+const { runCoverage } = await import("@clockwork-kitten/crucible/executing");
+const coverage = await runCoverage({root: ".", files: ["sample.mjs"], allowExecution: true, minimumLines: 100});
+if (coverage.status !== "pass") throw new Error("Packed coverage failed");
 `,
   );
   execFileSync(process.execPath, ["consumer.mjs"], {
@@ -156,7 +212,8 @@ void runTests({root: ".", files: ["sample.mjs"]});
 import type { Policy, PolicyLock } from "@clockwork-kitten/crux/types";
 declare const lock: PolicyLock;
 declare const effectivePolicy: Policy;
-const options: CodeOptions = { lock, effectivePolicy };
+declare const context: Omit<CodeOptions,"lock"|"effectivePolicy">;
+const options: CodeOptions = { ...context, lock, effectivePolicy };
 void checkCode(options);
 void fixCode(options);
 void getManifest;

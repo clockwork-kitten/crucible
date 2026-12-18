@@ -15,6 +15,7 @@ const order = [
   "comments",
 ] as const;
 export type Diagnostic = {
+  anchor?: string;
   code: string;
   column: number;
   line: number;
@@ -23,6 +24,7 @@ export type Diagnostic = {
 };
 
 export type StaticOptions = {
+  anchors?: boolean;
   disabled?: readonly Tool[];
   forbiddenImports?: readonly string[];
   forbiddenTerms?: readonly string[];
@@ -56,6 +58,13 @@ export const coreRules = new Map([
   ["no-var", "no-var"],
   ["prefer-const", "prefer-const"],
 ]);
+
+export const implementedRuleIds = [
+  ...coreRules.values(),
+  ...selectors.map(([, id]) => id),
+]
+  .map((id) => `crux/code/${id}`)
+  .toSorted();
 
 export type Config = ReturnType<typeof generateConfig>;
 

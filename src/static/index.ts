@@ -1,5 +1,6 @@
 import * as parser from "@typescript-eslint/parser";
 import { Linter } from "eslint";
+import { createHash } from "node:crypto";
 import { check } from "prettier";
 
 import type {
@@ -30,38 +31,12 @@ export async function runStatic(
   options: StaticOptions = {},
 ): Promise<Diagnostic[]> {
   const config = generateConfig(options);
-  const seen = new Map<string, string>();
-  const input = files
-    .filter((file) => {
-      const parts = file.path.split("/");
-      // Track directory spelling as well as leaves before Knip touches the host filesystem.
-      let prefix = "";
-      for (const [index, part] of parts.entries()) {
-        if (!part || part === "." || part === ".." || /[\\:\0]/.test(part))
-          throw new Error("Invalid snapshot path");
-        prefix += part;
-        const key = prefix.normalize("NFD").toUpperCase();
-        const directory = index < parts.length - 1;
-        if (directory) prefix += "/";
-        const previous = seen.get(key);
-        if (previous !== undefined && (!directory || previous !== prefix))
-          throw new Error("Duplicate or nonportable snapshot path");
-        seen.set(key, prefix);
-      }
-      return (
-        file.fileClass !== "documentation" &&
-        !/\.(?:md|mdx|markdown)$/i.test(file.path) &&
-        parts.at(-1) !== "llms.txt" &&
-        !parts.some((part) =>
-          ["generated", "node_modules", "vendor"].includes(part),
-        )
-      );
-    })
-    .toSorted((a, b) => compare(a.path, b.path));
+  const input = snapshot(files);
   const sources = input.filter((file) => script.test(file.path));
   const findings: Diagnostic[] = [];
   if (config.order.includes("eslint") || config.order.includes("comments")) {
-    for (const file of sources) findings.push(...lint(file, config));
+    for (const file of sources)
+      findings.push(...lint(file, config, options.anchors));
     if (config.order.includes("eslint")) {
       for (const file of input.filter((file) => file.path.endsWith(".astro"))) {
         findings.push({
@@ -102,6 +77,37 @@ export async function runStatic(
   );
 }
 
+export function snapshot(files: readonly StaticFile[]): StaticFile[] {
+  const seen = new Map<string, string>();
+  return files
+    .filter((file) => {
+      const parts = file.path.split("/");
+      // Track directory spelling as well as leaves before Knip touches the host filesystem.
+      let prefix = "";
+      for (const [index, part] of parts.entries()) {
+        if (!part || part === "." || part === ".." || /[\\:\0]/.test(part))
+          throw new Error("Invalid snapshot path");
+        prefix += part;
+        const key = prefix.normalize("NFD").toUpperCase();
+        const directory = index < parts.length - 1;
+        if (directory) prefix += "/";
+        const previous = seen.get(key);
+        if (previous !== undefined && (!directory || previous !== prefix))
+          throw new Error("Duplicate or nonportable snapshot path");
+        seen.set(key, prefix);
+      }
+      return (
+        file.fileClass !== "documentation" &&
+        !/\.(?:md|mdx|markdown)$/i.test(file.path) &&
+        parts.at(-1) !== "llms.txt" &&
+        !parts.some((part) =>
+          ["generated", "node_modules", "vendor"].includes(part),
+        )
+      );
+    })
+    .toSorted((a, b) => compare(a.path, b.path));
+}
+
 function compare(left: string, right: string) {
   return left < right ? -1 : Number(left > right);
 }
@@ -131,7 +137,7 @@ async function format(file: StaticFile, config: Config): Promise<Diagnostic[]> {
   }
 }
 
-function lint(file: StaticFile, config: Config): Diagnostic[] {
+function lint(file: StaticFile, config: Config, anchors = false): Diagnostic[] {
   const linter = new Linter();
   const messages = linter.verify(
     file.content,
@@ -163,7 +169,11 @@ function lint(file: StaticFile, config: Config): Diagnostic[] {
         ? message.message
         : coreRules.get(message.ruleId ?? "");
     if (!id) throw new Error("Unexpected static lint diagnostic");
+    const anchor = anchors
+      ? structuralAnchor(linter.getSourceCode(), message)
+      : undefined;
     return {
+      ...(anchor && { anchor }),
       code: `crux/code/${id}`,
       column: message.column,
       line: message.line,
@@ -189,4 +199,23 @@ function lint(file: StaticFile, config: Config): Diagnostic[] {
     }
   }
   return findings;
+}
+
+function structuralAnchor(
+  source: ReturnType<Linter["getSourceCode"]>,
+  message: Linter.LintMessage,
+): string {
+  const index = source.getIndexFromLoc({
+    column: message.column - 1,
+    line: message.line,
+  });
+  const node = source.getNodeByRangeIndex(index);
+  if (!node) throw new Error("Missing diagnostic anchor");
+  const parent = source.getAncestors(node).at(-1);
+  const tokens = source.getTokens(
+    parent && parent.type !== "Program" ? parent : node,
+  );
+  return createHash("sha256")
+    .update(JSON.stringify(tokens.map((token) => token.value)))
+    .digest("hex");
 }
