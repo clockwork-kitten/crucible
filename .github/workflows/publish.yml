@@ -48,11 +48,15 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     environment: npm-publish
+    env:
+      REGISTRY: https://registry.npmjs.org/
     permissions:
       contents: read
       id-token: write
     outputs:
       integrity: ${{ steps.digest.outputs.integrity }}
+      candidate: ${{ steps.digest.outputs.candidate }}
+      registry: ${{ steps.digest.outputs.registry }}
     steps:
       - uses: actions/setup-node@v4
         with:
@@ -64,7 +68,15 @@ jobs:
         run: |
           digest=$(openssl dgst -sha512 -binary crucible.tgz | openssl base64 -A)
           echo "integrity=sha512-$digest" >> "$GITHUB_OUTPUT"
-      - run: npm publish ./crucible.tgz --ignore-scripts --provenance --access public --tag next
+          echo "registry=$REGISTRY" >> "$GITHUB_OUTPUT"
+          tar -xOf crucible.tgz package/package.json | node -e '
+            const {name, version} = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            if (name !== "@clockwork-kitten/crucible" || version !== process.env.VERSION) process.exit(1);
+            console.log(`candidate=${name}@${version}`);
+          ' >> "$GITHUB_OUTPUT"
+        env:
+          VERSION: ${{ inputs.version }}
+      - run: npm publish ./crucible.tgz --registry="$REGISTRY" --ignore-scripts --provenance --access public --tag next
   public-proof:
     needs: publish
     strategy:
@@ -84,4 +96,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run test:public
         env:
+          EXPECTED_CANDIDATE: ${{ needs.publish.outputs.candidate }}
+          EXPECTED_REGISTRY: ${{ needs.publish.outputs.registry }}
           EXPECTED_INTEGRITY: ${{ needs.publish.outputs.integrity }}
