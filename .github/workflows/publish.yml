@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         node: [24, 26]
     runs-on: ${{ matrix.os }}
     steps:
@@ -43,9 +43,75 @@ jobs:
           name: candidate
           path: crucible.tgz
           if-no-files-found: error
+  verify-macos:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    outputs: &macos-results
+      node24: ${{ steps.proof24.outcome }}
+      node26: ${{ steps.proof26.outcome }}
+    env:
+      VERSION: ${{ inputs.version }}
+      RELEASE_CANDIDATE: "false"
+    steps:
+      - &bun
+        uses: oven-sh/setup-bun@v2
+        id: bun
+        with:
+          bun-version: 1.3.14
+      - &checkout24
+        uses: actions/checkout@v4
+        with:
+          path: node24
+      - &setup24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify on Node 24
+        id: proof24
+        working-directory: node24
+        env:
+          NODE_MAJOR: 24
+        shell: bash
+        run: &verify |
+          test "$(node -p 'process.versions.node.split(".")[0]')" = "$NODE_MAJOR"
+          node -e 'const {version} = require("./package.json"); if (version !== process.env.VERSION || !/^\d+\.\d+\.\d+-alpha\.\d+$/.test(version)) process.exit(1)'
+          export BUN_INSTALL_CACHE_DIR="$RUNNER_TEMP/bun-$NODE_MAJOR"
+          export npm_config_cache="$RUNNER_TEMP/npm-$NODE_MAJOR"
+          bun install --frozen-lockfile
+          bun run ci
+      - &checkout26
+        uses: actions/checkout@v4
+        id: checkout26
+        if: ${{ !cancelled() && steps.bun.outcome == 'success' }}
+        with:
+          path: node26
+      - &setup26
+        uses: actions/setup-node@v4
+        id: setup26
+        if: ${{ !cancelled() && steps.checkout26.outcome == 'success' }}
+        with:
+          node-version: 26
+      - name: Verify on Node 26
+        id: proof26
+        if: ${{ !cancelled() && steps.setup26.outcome == 'success' }}
+        working-directory: node26
+        env:
+          NODE_MAJOR: 26
+        shell: bash
+        run: *verify
+      - &require-both
+        name: Require both macOS results
+        if: ${{ !cancelled() }}
+        env:
+          NODE24: ${{ steps.proof24.outcome }}
+          NODE26: ${{ steps.proof26.outcome }}
+        run: |
+          echo "Node 24: $NODE24; Node 26: $NODE26" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$NODE24" = success && test "$NODE26" = success
+
   publish:
     if: github.ref == 'refs/heads/main'
-    needs: verify
+    needs: [verify, verify-macos]
     runs-on: ubuntu-latest
     environment: npm-publish
     env:
@@ -82,7 +148,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         node: [24, 26]
     runs-on: ${{ matrix.os }}
     steps:
@@ -95,7 +161,51 @@ jobs:
           bun-version: 1.3.14
       - run: bun install --frozen-lockfile
       - run: bun run test:public
-        env:
+        env: &published-target
           EXPECTED_CANDIDATE: ${{ needs.publish.outputs.candidate }}
           EXPECTED_REGISTRY: ${{ needs.publish.outputs.registry }}
           EXPECTED_INTEGRITY: ${{ needs.publish.outputs.integrity }}
+
+  public-proof-macos:
+    needs: publish
+    runs-on: macos-latest
+    outputs: *macos-results
+    env: *published-target
+    steps:
+      - *bun
+      - *checkout24
+      - *setup24
+      - name: Public proof on Node 24
+        id: proof24
+        working-directory: node24
+        env:
+          NODE_MAJOR: 24
+        shell: bash
+        run: &public-proof |
+          test "$(node -p 'process.versions.node.split(".")[0]')" = "$NODE_MAJOR"
+          export BUN_INSTALL_CACHE_DIR="$RUNNER_TEMP/bun-$NODE_MAJOR"
+          export npm_config_cache="$RUNNER_TEMP/npm-$NODE_MAJOR"
+          bun install --frozen-lockfile
+          bun run test:public
+      - *checkout26
+      - *setup26
+      - name: Public proof on Node 26
+        id: proof26
+        if: ${{ !cancelled() && steps.setup26.outcome == 'success' }}
+        working-directory: node26
+        env:
+          NODE_MAJOR: 26
+        shell: bash
+        run: *public-proof
+      - *require-both
+
+  release-success:
+    needs: [publish, public-proof, public-proof-macos]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both public proofs
+        env:
+          LINUX: ${{ needs.public-proof.result }}
+          MACOS: ${{ needs.public-proof-macos.result }}
+        run: test "$LINUX" = success && test "$MACOS" = success
