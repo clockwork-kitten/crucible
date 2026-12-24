@@ -7,6 +7,8 @@ on:
 permissions:
   contents: read
 
+# No shared concurrency group: delayed events and retries can evict pending
+# work even without cancellation. See README, "CI supersession".
 jobs:
   ci:
     strategy:

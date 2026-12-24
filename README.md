@@ -68,6 +68,24 @@ Install Bun 1.3.14 and Node.js 24 or 26, then run `bun install --frozen-lockfile
 
 Executing adapters require Node.js 24 or 26 on Linux or macOS. Bun is for development, not adapter execution.
 
+### CI supersession
+
+From a trusted checkout with read-only GitHub CLI access, run
+`node scripts/ci-supersession.mjs refs/heads/main` or replace the full ref
+with an open PR number. The JSON report compares the live head with the
+highest numbered direct CI run for that push ref or PR. `stale` lists only
+older queued, pending or running first attempts on different commits. It
+excludes retries, dispatches and all `publish.yml` stages (verification,
+approval, publishing and public proof), even on the same commit.
+
+This snapshot is **not authorization to cancel**. A delayed event or retry
+could evict newer pending work even with cancellation disabled in a shared
+concurrency group. There is no such group, and checks may still use runners.
+An uncertain newest association, retry or head mismatch withholds candidates;
+API errors and incomplete inventories stop the report. Leave runs alone and
+escalate ambiguous results with run links to a maintainer. If scope or gates
+drift, revert the diagnostic change; do not rerun a release or change settings.
+
 ## Publishing
 
 Before release, configure the npm trusted publisher for `clockwork-kitten/crucible`, workflow `publish.yml`, environment `npm-publish`. Require human review and restrict deployments to `main` in that GitHub environment. Protect `main` with required pull requests. These are external prerequisites, not settings applied by the workflow.
