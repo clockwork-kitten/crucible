@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         node: [24, 26]
     runs-on: ${{ matrix.os }}
     steps:
@@ -25,3 +25,60 @@ jobs:
           bun-version: 1.3.14
       - run: bun install --frozen-lockfile
       - run: bun run ci
+
+  ci-macos:
+    runs-on: macos-latest
+    outputs:
+      node24: ${{ steps.proof24.outcome }}
+      node26: ${{ steps.proof26.outcome }}
+    steps:
+      - uses: oven-sh/setup-bun@v2
+        id: bun
+        with:
+          bun-version: 1.3.14
+      - uses: actions/checkout@v4
+        with:
+          path: node24
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: CI on Node 24
+        id: proof24
+        working-directory: node24
+        env:
+          NODE_MAJOR: 24
+        shell: bash
+        run: &macos-ci |
+          test "$(node -p 'process.versions.node.split(".")[0]')" = "$NODE_MAJOR"
+          export BUN_INSTALL_CACHE_DIR="$RUNNER_TEMP/bun-$NODE_MAJOR"
+          export npm_config_cache="$RUNNER_TEMP/npm-$NODE_MAJOR"
+          bun install --frozen-lockfile
+          bun run ci
+
+      # Keep a failed first leg blocking without suppressing the independent second leg.
+      - uses: actions/checkout@v4
+        id: checkout26
+        if: ${{ !cancelled() && steps.bun.outcome == 'success' }}
+        with:
+          path: node26
+      - uses: actions/setup-node@v4
+        id: setup26
+        if: ${{ !cancelled() && steps.checkout26.outcome == 'success' }}
+        with:
+          node-version: 26
+      - name: CI on Node 26
+        id: proof26
+        if: ${{ !cancelled() && steps.setup26.outcome == 'success' }}
+        working-directory: node26
+        env:
+          NODE_MAJOR: 26
+        shell: bash
+        run: *macos-ci
+      - name: Require both macOS results
+        if: ${{ !cancelled() }}
+        env:
+          NODE24: ${{ steps.proof24.outcome }}
+          NODE26: ${{ steps.proof26.outcome }}
+        run: |
+          echo "Node 24: $NODE24; Node 26: $NODE26" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$NODE24" = success && test "$NODE26" = success
