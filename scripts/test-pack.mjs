@@ -10,31 +10,31 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import metadata from "../package.json" with { type: "json" };
+import {
+  registry as publicRegistry,
+  resolvePublic,
+} from "./public-resolution.mjs";
 
 const { join, resolve } = path;
 const published = process.argv.includes("--public");
 const candidate = `${metadata.name}@${metadata.version}`;
-const registry = "--registry=https://registry.npmjs.org/";
+const registry = `--registry=${publicRegistry}`;
 const peer = "@clockwork-kitten/crux";
 const version = "0.1.0-alpha.3";
 
 const directory = mkdtempSync(join(tmpdir(), "crucible-pack-"));
 try {
-  const output = execFileSync(
-    "npm",
-    [
-      "pack",
-      "--json",
-      "--pack-destination",
-      directory,
-      registry,
-      ...(published ? [candidate] : []),
-    ],
-    {
-      encoding: "utf8",
-    },
-  );
-  const [packed] = JSON.parse(output);
+  const packed = published
+    ? await resolvePublic(directory, process.env)
+    : JSON.parse(
+        execFileSync(
+          "npm",
+          ["pack", "--json", "--pack-destination", directory, registry],
+          {
+            encoding: "utf8",
+          },
+        ),
+      )[0];
   const files = packed.files.map((file) => file.path).toSorted();
   const expected = [
     "LICENSE",
@@ -61,23 +61,6 @@ try {
     throw new Error(`Unexpected package contents: ${JSON.stringify(files)}`);
   }
   const archive = join(directory, packed.filename);
-  if (published) {
-    const distribution = JSON.parse(
-      execFileSync("npm", ["view", candidate, "dist", "--json", registry], {
-        encoding: "utf8",
-      }),
-    );
-    if (
-      distribution.integrity !== packed.integrity ||
-      distribution.attestations?.provenance?.predicateType !==
-        "https://slsa.dev/provenance/v1" ||
-      (process.env.EXPECTED_INTEGRITY &&
-        distribution.integrity !== process.env.EXPECTED_INTEGRITY)
-    )
-      throw new Error(
-        "Missing public provenance or mismatched tarball integrity",
-      );
-  }
   for (const manager of ["npm", "bun"]) {
     verify(
       manager,
